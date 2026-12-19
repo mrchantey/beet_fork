@@ -1,15 +1,18 @@
 [package]
-name = "hakoniwa"
-version = "1.8.1"
-description = "Process isolation for Linux using namespaces, resource limits, cgroups, landlock and seccomp."
+name = "beet_fork_hakoniwa"
+version = "1.8.1-beet.1"
+description = "A fork of hakoniwa for beet: process isolation for Linux using namespaces, resource limits, cgroups, landlock and seccomp."
 keywords = ["security", "sandbox", "container", "process"]
 categories = ["security"]
 homepage = "https://github.com/souk4711/hakoniwa"
-repository = "https://github.com/souk4711/hakoniwa"
-include = ["src/**/*", "LICENSE", "../README.md"]
+repository = "https://github.com/mrchantey/beet_fork"
+include = ["src/**/*", "LICENSE", "README.md"]
 license = "LGPL-3.0-only WITH LGPL-3.0-linking-exception"
-readme = "../README.md"
+readme = "README.md"
 edition = "2024"
+
+[lib]
+name = "hakoniwa"
 
 [dependencies]
 bitflags = "2.11.1"
@@ -44,3 +47,8 @@ rustslirp = ["dep:route_manager", "dep:sendfd", "dep:tun-rs"]
 
 [package.metadata.docs.rs]
 all-features = true
+
+[package.metadata.beet_fork]
+upstream = "https://github.com/souk4711/hakoniwa"
+crate = "hakoniwa"
+base = "1.8.1"

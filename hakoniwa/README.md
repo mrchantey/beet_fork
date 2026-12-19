@@ -1,5 +1,7 @@
 # Hakoniwa
 
+A fork of [hakoniwa](https://github.com/souk4711/hakoniwa) published as `beet_fork_hakoniwa`, its changes listed in [beet_fork](https://github.com/mrchantey/beet_fork). Its library is still named `hakoniwa`.
+
 ## Usage
 
 ```rust
