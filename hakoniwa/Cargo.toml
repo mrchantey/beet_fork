@@ -52,3 +52,4 @@ all-features = true
 upstream = "https://github.com/souk4711/hakoniwa"
 crate = "hakoniwa"
 base = "1.8.1"
+pr = "https://github.com/souk4711/hakoniwa/pull/216"
