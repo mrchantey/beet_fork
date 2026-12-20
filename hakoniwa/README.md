@@ -1,5 +1,8 @@
 # Hakoniwa
 
+> Update: pr closed with content merged, we may unfork on release
+> https://github.com/souk4711/hakoniwa/pull/216#event-40012596668
+
 A fork of [hakoniwa](https://github.com/souk4711/hakoniwa) published as `beet_fork_hakoniwa`, its changes listed in [beet_fork](https://github.com/mrchantey/beet_fork). Its library is still named `hakoniwa`.
 
 ## Usage
