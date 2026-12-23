@@ -7,7 +7,7 @@ The crates beet depends on that we have changed and upstream has not yet release
 - **A dependency needs a change and upstream has not released it.** The change is made where its cause lives, in the dependency, never worked around in beet, and the fork is how it reaches beet without waiting on someone else's review and release.
 - **Never a git dependency.** Beet publishes to crates.io, and a published crate cannot depend on git.
 - **Never pasted into beet.** A fork keeps its upstream's license, ie hakoniwa's LGPL-3.0, which beet's MIT OR Apache-2.0 cannot hold, so it stays a crate of its own.
-- **Its fixes become ours to take.** A security fix released upstream reaches beet only by moving the fork onto that release, which is why every fork is checked against its upstream each night.
+- **Its fixes become ours to take.** A security fix released upstream reaches beet only by moving the fork onto that release, which is why `just upstream` checks every fork against its upstream.
 
 ## The layout
 
@@ -25,7 +25,7 @@ beet_fork
   hakoniwa = { package = "beet_fork_hakoniwa", version = "1.8.1-beet.1", path = "../beet_fork/hakoniwa" }
   ```
 
-  A clone of beet needs `beet_fork` beside it, as `~/me` holds them, and `runner-provision` clones it into a runner by reading that path.
+  A clone of beet needs `beet_fork` beside it, as `~/me` holds them.
 - **The diff stays the change.** A fork holds upstream's files and our commits on them, nothing reformatted and nothing else fixed, so `git diff` against its first commit is the whole fork.
 
 ## Making a fork
@@ -40,7 +40,7 @@ Commits are the operator's, under his default git identity, never an agent's.
 
 ## Moving onto a new upstream release
 
-`just upstream` marks a fork whose upstream has released past its base as behind, and exits 1, so the factory's nightly test reads it red. Move it: copy the new tag's folder over the fork's, commit it as released, reapply our commits since the last as-released one (most often nothing at all of the change remains to apply once upstream holds it), then set `base` and the version (`<new base>-beet.1`).
+`just upstream` marks a fork whose upstream has released past its base as behind, and exits 1, so a suite running it fails. Move it: copy the new tag's folder over the fork's, commit it as released, reapply our commits since the last as-released one (most often nothing at all of the change remains to apply once upstream holds it), then set `base` and the version (`<new base>-beet.1`).
 
 ## Retiring a fork
 
@@ -64,4 +64,4 @@ Every fork's change is offered upstream as a pull request, written and opened by
 
 | fork | upstream | base | the change | upstream pull request |
 | --- | --- | --- | --- | --- |
-| `hakoniwa` | [souk4711/hakoniwa](https://github.com/souk4711/hakoniwa) | 1.8.1 | `Container::cgroups_slice` and `cgroups_scope_prefix` name the systemd slice and scope a sandbox's cgroup is made in, which upstream hardcodes as `hakoniwa.slice` and `hakoniwa-<pid>.scope`, so beet holds a sandbox beneath its runner's slice. Its suite needs `aria2c` (Arch's `aria2`), as upstream's CI image has it | [#216](https://github.com/souk4711/hakoniwa/pull/216), open |
+| `hakoniwa` | [souk4711/hakoniwa](https://github.com/souk4711/hakoniwa) | 1.8.1 | `Container::cgroups_slice` and `cgroups_scope_prefix` name the systemd slice and scope a sandbox's cgroup is made in, which upstream hardcodes as `hakoniwa.slice` and `hakoniwa-<pid>.scope`, so beet holds a sandbox beneath the slice its caller names. Its suite needs `aria2c` (Arch's `aria2`), as upstream's CI image has it | [#216](https://github.com/souk4711/hakoniwa/pull/216), open |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lists each fork against its upstream: the release it is based on, upstream's latest
 release on crates.io, and its upstream pull request's state. Exits 1 if any fork is
-based on an older release than upstream's latest, so the nightly test reads it red."""
+based on an older release than upstream's latest, so a suite running it fails."""
 import re
 import subprocess
 import sys
