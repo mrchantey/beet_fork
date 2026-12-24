@@ -1,10 +1,10 @@
 [package]
-name = "shrike"
-version = "0.10.0"
+name = "beet_fork_shrike"
+version = "0.10.0-beet.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "AT Protocol library for Rust"
-repository = "https://github.com/jcalabro/shrike"
+description = "A fork of shrike for beet: AT Protocol library for Rust"
+repository = "https://github.com/mrchantey/beet_fork"
 homepage = "https://github.com/jcalabro/shrike"
 documentation = "https://docs.rs/shrike"
 authors = ["Jim Calabro <jamesrcalabro@gmail.com>"]
@@ -15,6 +15,15 @@ rust-version = "1.92"
 [package.metadata.docs.rs]
 all-features = true
 
+# the release this fork is based on, which `just upstream` checks
+[package.metadata.beet_fork]
+upstream = "https://github.com/jcalabro/shrike"
+crate = "shrike"
+base = "0.10.0"
+
+[lib]
+name = "shrike"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
@@ -23,9 +32,6 @@ codegen-units = 1
 resolver = "2"
 members = [
     ".",
-    "wasm",
-    "tools/lexgen",
-    "tools/shrike",  # CLI tool (binary name: shrike)
 ]
 
 [workspace.package]
@@ -47,6 +53,8 @@ panic = "deny"
 unreachable = "deny"
 
 [workspace.lints.rust]
+# built here with the few features beet takes, which leaves helpers of the others unused
+dead_code = "allow"
 unsafe_code = "deny"
 
 [workspace.dependencies]
