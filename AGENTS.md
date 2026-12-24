@@ -15,7 +15,8 @@ The crates beet depends on that we have changed and upstream has not yet release
 beet_fork
 ├── AGENTS.md     this file, and the list of forks
 ├── upstream.py   each fork against its upstream, `just upstream`
-└── hakoniwa      one folder per fork, named as upstream's crate
+├── hakoniwa      one folder per fork, named as upstream's crate
+└── shrike
 ```
 
 - **The manifest** renames the package to `beet_fork_<crate>` and keeps upstream's library name (`[lib] name = "<crate>"`), so upstream's tests, docs and examples build unchanged. Its version is `<base>-beet.<n>`, the upstream release it is based on and our nth publish on it. `[package.metadata.beet_fork]` names the `upstream` repository, its `crate` and the `base` release, and the `pr` once one is opened.
@@ -65,3 +66,4 @@ Every fork's change is offered upstream as a pull request, written and opened by
 | fork | upstream | base | the change | upstream pull request |
 | --- | --- | --- | --- | --- |
 | `hakoniwa` | [souk4711/hakoniwa](https://github.com/souk4711/hakoniwa) | 1.8.1 | `Container::cgroups_slice` and `cgroups_scope_prefix` name the systemd slice and scope a sandbox's cgroup is made in, which upstream hardcodes as `hakoniwa.slice` and `hakoniwa-<pid>.scope`, so beet holds a sandbox beneath the slice its caller names. Its suite needs `aria2c` (Arch's `aria2`), as upstream's CI image has it | [#216](https://github.com/souk4711/hakoniwa/pull/216), open |
+| `shrike` | [jcalabro/shrike](https://github.com/jcalabro/shrike) | 0.10.0 | the browser's clock is built with `syntax`, the feature bringing the `js-sys` it reads, so `mst` and `car` alone build for wasm. With `syntax` they build too, but at the one `wasm-bindgen` upstream pins, which beet's own pin excludes | not yet offered |
