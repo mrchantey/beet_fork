@@ -20,6 +20,7 @@ all-features = true
 upstream = "https://github.com/jcalabro/shrike"
 crate = "shrike"
 base = "0.10.0"
+pr = "https://github.com/jcalabro/shrike/pull/11"
 
 [lib]
 name = "shrike"
