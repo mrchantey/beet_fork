@@ -1135,6 +1135,35 @@ mod container_test {
         );
     }
 
+    #[cfg(feature = "cgroups")]
+    #[test]
+    fn test_cgroups_delegated() {
+        use hakoniwa::cgroups::*;
+
+        // the user's own systemd delegates its cgroup to the user
+        let uid = Uid::current();
+        let delegated = format!("/user.slice/user-{uid}.slice/user@{uid}.service");
+
+        let mut resources = Resources::default();
+        let mut pids = Pids::default();
+        pids.limit(16);
+        resources.pids(pids);
+
+        let output = Container::empty()
+            .cgroups_resources(resources)
+            .cgroups_slice(&delegated)
+            .cgroups_scope_prefix("hakoniwa-test")
+            .command("/bin/cat")
+            .arg("/proc/self/cgroup")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_contains!(
+            String::from_utf8_lossy(&output.stdout),
+            &format!("{delegated}/hakoniwa-test-")
+        );
+    }
+
     #[cfg(feature = "landlock")]
     #[test]
     fn test_landlock_fs_readable() {

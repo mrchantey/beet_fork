@@ -12,10 +12,18 @@ pub(crate) struct Manager {
 }
 
 impl Manager {
+    /// Asks systemd for the scope, or makes it beneath a slice given as a
+    /// cgroup's absolute path without asking anyone.
     pub(crate) fn new(slice: &str, scope_prefix: &str, id: &str) -> Result<Self> {
+        let delegated = slice.starts_with('/');
+        let cgroup_path = if delegated {
+            format!("{slice}/{scope_prefix}-{id}.scope")
+        } else {
+            format!("{slice}:{scope_prefix}:{id}")
+        };
         let manager = create_cgroup_manager(CgroupConfig {
-            cgroup_path: PathBuf::from(format!("{slice}:{scope_prefix}:{id}")),
-            systemd_cgroup: true,
+            cgroup_path: PathBuf::from(cgroup_path),
+            systemd_cgroup: !delegated,
             container_name: id.to_string(),
         })?;
         Ok(Self { manager })

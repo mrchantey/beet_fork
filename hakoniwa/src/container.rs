@@ -430,7 +430,10 @@ impl Container {
     }
 
     /// Set the systemd slice the cgroup's scope is created beneath,
-    /// `hakoniwa.slice` by default.
+    /// `hakoniwa.slice` by default. An absolute path, ie
+    /// `/system.slice/example.service`, is instead a cgroup delegated to the
+    /// caller, holding no process itself, and the scope is made beneath it
+    /// without systemd.
     #[cfg(feature = "cgroups")]
     pub fn cgroups_slice(&mut self, slice: &str) -> &mut Self {
         self.cgroups_slice = slice.to_string();
