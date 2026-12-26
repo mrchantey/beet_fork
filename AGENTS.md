@@ -32,7 +32,7 @@ beet_fork
 
 ## Making a fork
 
-1. Copy the crate's folder from upstream's repository at the tag of the release beet uses, never crates.io's normalized package, and commit it alone: `fork(<crate>): <crate> <base> as released`.
+1. Copy the crate's folder from upstream's repository at the tag of the release beet uses, never crates.io's normalized package, with the `rustfmt.toml` its repository keeps above it, if any, since beet's `just fmt` formats what beet reaches by path. Commit it alone: `fork(<crate>): <crate> <base> as released`.
 2. Rename the package per the layout and commit: `fork(<crate>): publish as beet_fork_<crate>`.
 3. Make the change with a test in upstream's own style, run the fork's suite (`just test`) and commit it as its own conventional commit.
 4. Add its row to the forks below, point beet at it, and push.
