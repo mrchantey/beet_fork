@@ -45,6 +45,11 @@ const MAX_INTERMEDIATES: usize = 2;
 const MAX_OSC_PARAMS: usize = 16;
 const MAX_OSC_RAW: usize = 1024;
 
+/// Most bytes of an Operating System Command held with the `std` feature, one
+/// longer being read to its end and never dispatched.
+#[cfg(feature = "std")]
+const MAX_OSC_STD: usize = 1 << 20;
+
 /// Parser for raw _VTE_ protocol which delegates actions to a [`Perform`]
 ///
 /// [`Perform`]: trait.Perform.html
@@ -62,6 +67,9 @@ pub struct Parser<const OSC_RAW_BUF_SIZE: usize = MAX_OSC_RAW> {
     osc_raw: ArrayVec<u8, OSC_RAW_BUF_SIZE>,
     #[cfg(feature = "std")]
     osc_raw: Vec<u8>,
+    /// Whether the current command is longer than is held.
+    #[cfg(feature = "std")]
+    osc_exceeded: bool,
     osc_params: [(usize, usize); MAX_OSC_PARAMS],
     osc_num_params: usize,
     ignoring: bool,
@@ -548,12 +556,25 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 return;
             }
         }
+        #[cfg(feature = "std")]
+        {
+            if self.osc_raw.len() == MAX_OSC_STD {
+                self.osc_exceeded = true;
+                return;
+            }
+        }
         self.osc_raw.push(byte);
     }
 
     fn osc_end<P: Perform>(&mut self, performer: &mut P, byte: u8) {
         self.action_osc_put_param();
+        #[cfg(not(feature = "std"))]
         self.osc_dispatch(performer, byte);
+        // Half a command could ask for something else, so none of it is dispatched.
+        #[cfg(feature = "std")]
+        if !core::mem::take(&mut self.osc_exceeded) {
+            self.osc_dispatch(performer, byte);
+        }
         self.osc_raw.clear();
         self.osc_num_params = 0;
     }
@@ -1045,6 +1066,33 @@ mod tests {
                 #[cfg(not(feature = "std"))]
                 assert_eq!(params[1].len(), MAX_OSC_RAW - params[0].len());
             },
+            _ => panic!("expected osc sequence"),
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn drops_osc_longer_than_is_held() {
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+
+        // The longest command is dispatched whole
+        parser.advance(&mut dispatcher, b"\x1b]");
+        parser.advance(&mut dispatcher, &vec![b'a'; MAX_OSC_STD]);
+        parser.advance(&mut dispatcher, b"\x07");
+        assert_eq!(dispatcher.dispatched.len(), 1);
+
+        // One byte more and none of it is, nor held, nor printed
+        parser.advance(&mut dispatcher, b"\x1b]");
+        parser.advance(&mut dispatcher, &vec![b'a'; MAX_OSC_STD * 2]);
+        assert_eq!(parser.osc_raw.len(), MAX_OSC_STD);
+        parser.advance(&mut dispatcher, b"\x07");
+        assert_eq!(dispatcher.dispatched.len(), 1);
+
+        // The next is read as ever
+        parser.advance(&mut dispatcher, b"\x1b]2;beets\x07");
+        match &dispatcher.dispatched[1] {
+            Sequence::Osc(params, _) => assert_eq!(params[1], b"beets"),
             _ => panic!("expected osc sequence"),
         }
     }
