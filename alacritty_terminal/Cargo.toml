@@ -1,14 +1,25 @@
 [package]
-name = "alacritty_terminal"
-version = "0.26.0"
+name = "beet_fork_alacritty_terminal"
+version = "0.26.0-beet.1"
 authors = ["Christian Duerr <contact@christianduerr.com>", "Joe Wilm <joe@jwilm.com>"]
 license = "Apache-2.0"
-description = "Library for writing terminal emulators"
-readme = "../README.md"
-homepage = "https://alacritty.org"
-repository = "https://github.com/alacritty/alacritty"
-edition.workspace = true
-rust-version.workspace = true
+description = "A fork of alacritty_terminal for beet: Library for writing terminal emulators"
+homepage = "https://github.com/alacritty/alacritty"
+repository = "https://github.com/mrchantey/beet_fork"
+documentation = "https://docs.rs/alacritty_terminal"
+edition = "2024"
+rust-version = "1.85.0"
+
+# the release this fork is based on, which `just upstream` checks
+[package.metadata.beet_fork]
+upstream = "https://github.com/alacritty/alacritty"
+crate = "alacritty_terminal"
+base = "0.26.0"
+
+[lib]
+name = "alacritty_terminal"
+
+[workspace]
 
 [features]
 default = ["serde"]
