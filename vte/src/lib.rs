@@ -98,6 +98,22 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         Default::default()
     }
 
+    /// Whether no sequence is open, so the next printable character is one to
+    /// print.
+    ///
+    /// A character whose bytes have only partly arrived opens none, see
+    /// [`Self::partial_utf8`].
+    #[inline]
+    pub fn is_ground(&self) -> bool {
+        self.state == State::Ground
+    }
+
+    /// The bytes read of a character that has yet to arrive whole.
+    #[inline]
+    pub fn partial_utf8(&self) -> &[u8] {
+        &self.partial_utf8[..self.partial_utf8_len]
+    }
+
     #[inline]
     fn params(&self) -> &Params {
         &self.params
@@ -1465,6 +1481,27 @@ mod tests {
         assert_eq!(dispatcher.dispatched[0], Sequence::Print('a'));
         assert_eq!(dispatcher.dispatched[1], Sequence::Print('�'));
         assert_eq!(dispatcher.dispatched[2], Sequence::Print('b'));
+    }
+
+    #[test]
+    fn unfinished_input() {
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+
+        parser.advance(&mut dispatcher, b"a");
+        assert!(parser.is_ground());
+        assert!(parser.partial_utf8().is_empty());
+
+        parser.advance(&mut dispatcher, b"\xF0\x9F");
+        assert!(parser.is_ground());
+        assert_eq!(parser.partial_utf8(), b"\xF0\x9F");
+
+        parser.advance(&mut dispatcher, b"\x9A\x80\x1b[3");
+        assert!(!parser.is_ground());
+        assert!(parser.partial_utf8().is_empty());
+
+        parser.advance(&mut dispatcher, b"1m");
+        assert!(parser.is_ground());
     }
 
     #[test]
