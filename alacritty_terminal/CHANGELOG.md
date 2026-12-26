@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `pty` feature, enabled by default, for the `tty` and `event_loop` modules, so the terminal alone
   builds where there is no PTY, like `wasm32-unknown-unknown`
 
+### Fixed
+
+- Unbounded memory use when zerowidth characters are written to one cell without end
+
 ## 0.26.0
 
 ### Added

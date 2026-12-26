@@ -36,6 +36,9 @@ bitflags! {
     }
 }
 
+/// Most zerowidth characters a cell holds, as nothing else bounds what is written to one.
+const MAX_ZEROWIDTH: usize = 32;
+
 /// Counter for hyperlinks without explicit ID.
 static HYPERLINK_ID_SUFFIX: AtomicU32 = AtomicU32::new(0);
 
@@ -159,11 +162,13 @@ impl Cell {
         self.extra.as_ref().map(|extra| extra.zerowidth.as_slice())
     }
 
-    /// Write a new zerowidth character to this cell.
+    /// Write a new zerowidth character to this cell, ignored once the cell holds 32.
     #[inline]
     pub fn push_zerowidth(&mut self, character: char) {
         let extra = self.extra.get_or_insert(Default::default());
-        Arc::make_mut(extra).zerowidth.push(character);
+        if extra.zerowidth.len() < MAX_ZEROWIDTH {
+            Arc::make_mut(extra).zerowidth.push(character);
+        }
     }
 
     /// Remove all wide char data from a cell.
@@ -304,6 +309,15 @@ mod tests {
 
         // Ensure that cell size isn't growing by accident.
         assert!(mem::size_of::<Cell>() <= EXPECTED_CELL_SIZE);
+    }
+
+    #[test]
+    fn zerowidth_is_bounded() {
+        let mut cell = Cell::default();
+        for _ in 0..1000 {
+            cell.push_zerowidth('\u{301}');
+        }
+        assert_eq!(cell.zerowidth().unwrap().len(), MAX_ZEROWIDTH);
     }
 
     #[test]
