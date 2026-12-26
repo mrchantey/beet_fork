@@ -959,6 +959,37 @@ impl<T> Term<T> {
         &self.colors
     }
 
+    /// The grid not in use: the primary screen's while the alternate one is, the alternate one's
+    /// otherwise.
+    pub fn inactive_grid(&self) -> &Grid<Cell> {
+        &self.inactive_grid
+    }
+
+    /// Whether each column has a tabstop.
+    pub fn tab_stops(&self) -> &[bool] {
+        &self.tabs.tabs
+    }
+
+    /// The lines scrolled by what is written, from the top of the viewport.
+    pub fn scroll_region(&self) -> &Range<Line> {
+        &self.scroll_region
+    }
+
+    /// Index into a cursor's `charsets`, the one its characters are mapped by.
+    pub fn active_charset(&self) -> CharsetIndex {
+        self.active_charset
+    }
+
+    /// Current title of the window.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// Saved window titles, the last the first to be restored.
+    pub fn title_stack(&self) -> &[Option<String>] {
+        &self.title_stack
+    }
+
     /// Insert a linebreak at the current cursor position.
     #[inline]
     fn wrapline(&mut self)
