@@ -36,9 +36,9 @@ impl Manager {
     }
 
     pub(crate) fn apply(&self, task: Pid, resources: &Resources) -> Result<()> {
-        let resources = resources.build()?;
+        let built = resources.build()?;
         let opts = CgroupControllerOpt {
-            resources: &resources,
+            resources: &built,
             disable_oom_killer: false,
             oom_score_adj: None,
             freezer_state: None,
@@ -46,8 +46,9 @@ impl Manager {
         self.manager.add_task(task)?;
         self.manager.apply(&opts)?;
         if let Some(scope) = &self.delegated {
-            Self::deny_swap(scope, &resources)?;
+            Self::deny_swap(scope, &built)?;
         }
+        resources.apply_oom(task)?;
         Ok(())
     }
 

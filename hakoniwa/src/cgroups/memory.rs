@@ -4,6 +4,7 @@ use super::error::*;
 #[derive(Clone, Default, Debug)]
 pub struct Memory {
     reservation: Option<i64>,
+    high: Option<i64>,
     limit: Option<i64>,
     swap: Option<i64>,
 }
@@ -15,6 +16,15 @@ impl Memory {
     ///                                 = MemoryLow (systemd)
     pub fn reservation(&mut self, val: i64) -> &mut Self {
         self.reservation = Some(val);
+        self
+    }
+
+    /// Sets the memory usage in bytes above which the kernel reclaims and
+    /// slows the processes, never killing them. Has no v1 equivalent.
+    ///
+    /// memory.high (v2) = MemoryHigh (systemd)
+    pub fn high(&mut self, val: i64) -> &mut Self {
+        self.high = Some(val);
         self
     }
 
@@ -34,6 +44,13 @@ impl Memory {
     pub fn swap(&mut self, val: i64) -> &mut Self {
         self.swap = Some(val);
         self
+    }
+
+    /// The v2 settings the runtime spec has no field for.
+    pub(crate) fn unified(&self) -> impl Iterator<Item = (String, String)> {
+        self.high
+            .map(|val| ("memory.high".to_string(), val.to_string()))
+            .into_iter()
     }
 
     /// Build.

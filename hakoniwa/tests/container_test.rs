@@ -1187,6 +1187,39 @@ mod container_test {
         assert_eq!(String::from_utf8_lossy(&output.stdout), "67108864\n0\n");
     }
 
+    #[cfg(feature = "cgroups")]
+    #[test]
+    fn test_cgroups_oom() {
+        use hakoniwa::{Stdio, cgroups::*};
+        use std::io::{BufRead, BufReader};
+
+        let mut resources = Resources::default();
+        resources.oom_score_adj(900).oom_group(true);
+
+        let mut child = Container::empty()
+            .cgroups_resources(resources)
+            .command("/bin/cat")
+            .args(["/proc/self/oom_score_adj", "/proc/self/cgroup", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        // Held open by its stdin, so the cgroup stands while it is read.
+        let stdin = child.stdin.take();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        assert_eq!(lines.next().unwrap().unwrap(), "900");
+        // A v1 hierarchy still mounted has a line of its own.
+        let cgroup = lines
+            .find_map(|line| line.unwrap().strip_prefix("0::/").map(String::from))
+            .unwrap();
+        let group = format!("/sys/fs/cgroup/{cgroup}/memory.oom.group");
+        assert_eq!(std::fs::read_to_string(group).unwrap(), "1\n");
+
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+    }
+
     #[cfg(feature = "landlock")]
     #[test]
     fn test_landlock_fs_readable() {
