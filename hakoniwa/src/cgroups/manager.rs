@@ -3,7 +3,7 @@ use libcgroups::common::{
     create_cgroup_manager,
 };
 use nix::unistd::Pid;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{Resources, error::*};
 
@@ -16,6 +16,17 @@ impl Manager {
         let manager = create_cgroup_manager(CgroupConfig {
             cgroup_path: PathBuf::from(format!("{slice}:{scope_prefix}:{id}")),
             systemd_cgroup: true,
+            container_name: id.to_string(),
+        })?;
+        Ok(Self { manager })
+    }
+
+    /// The scope as a cgroup beneath `parent`, made with no systemd.
+    pub(crate) fn beneath(parent: &Path, scope_prefix: &str, id: &str) -> Result<Self> {
+        let scope = format!("{scope_prefix}-{id}.scope");
+        let manager = create_cgroup_manager(CgroupConfig {
+            cgroup_path: Path::new("/").join(parent).join(scope),
+            systemd_cgroup: false,
             container_name: id.to_string(),
         })?;
         Ok(Self { manager })

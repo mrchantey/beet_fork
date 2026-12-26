@@ -46,11 +46,15 @@ fn mainp_setup_cgroups_imp(container: &Container, child: Pid) -> Result<Manager>
         .clone()
         .expect("Container#cgroups_resources is some");
 
-    let cgroup = Manager::new(
-        &container.cgroups_slice,
-        &container.cgroups_scope_prefix,
-        &format!("{child}"),
-    )
+    let id = format!("{child}");
+    let cgroup = match &container.cgroups_parent {
+        Some(parent) => Manager::beneath(parent, &container.cgroups_scope_prefix, &id),
+        None => Manager::new(
+            &container.cgroups_slice,
+            &container.cgroups_scope_prefix,
+            &id,
+        ),
+    }
     .map_err(ProcessErrorKind::SetupCgroupsFailed)?;
     cgroup
         .apply(child, &resources)

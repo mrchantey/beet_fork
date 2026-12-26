@@ -1135,6 +1135,31 @@ mod container_test {
         );
     }
 
+    // The test's own cgroup is in one it may write, as beneath a user's systemd.
+    #[cfg(feature = "cgroups")]
+    #[test]
+    fn test_cgroups_parent() {
+        use hakoniwa::cgroups::*;
+
+        let cgroup = fs::read_to_string("/proc/self/cgroup").unwrap();
+        let path = cgroup.lines().find_map(|l| l.strip_prefix("0::")).unwrap();
+        let parent = path.rsplit_once('/').unwrap().0;
+
+        let output = Container::empty()
+            .cgroups_resources(Resources::default())
+            .cgroups_parent(parent)
+            .cgroups_scope_prefix("hakoniwa-test")
+            .command("/bin/cat")
+            .arg("/proc/self/cgroup")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_contains!(
+            String::from_utf8_lossy(&output.stdout),
+            &format!("{parent}/hakoniwa-test-")
+        );
+    }
+
     #[cfg(feature = "landlock")]
     #[test]
     fn test_landlock_fs_readable() {

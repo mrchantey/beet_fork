@@ -60,6 +60,8 @@ pub struct Container {
     pub(crate) cgroups_slice: String,
     #[cfg(feature = "cgroups")]
     pub(crate) cgroups_scope_prefix: String,
+    #[cfg(feature = "cgroups")]
+    pub(crate) cgroups_parent: Option<PathBuf>,
     #[cfg(feature = "landlock")]
     pub(crate) landlock_ruleset: Option<crate::landlock::Ruleset>,
     #[cfg(feature = "seccomp")]
@@ -128,6 +130,8 @@ impl Container {
             cgroups_slice: "hakoniwa.slice".to_string(),
             #[cfg(feature = "cgroups")]
             cgroups_scope_prefix: "hakoniwa".to_string(),
+            #[cfg(feature = "cgroups")]
+            cgroups_parent: None,
             #[cfg(feature = "landlock")]
             landlock_ruleset: None,
             #[cfg(feature = "seccomp")]
@@ -442,6 +446,20 @@ impl Container {
     #[cfg(feature = "cgroups")]
     pub fn cgroups_scope_prefix(&mut self, prefix: &str) -> &mut Self {
         self.cgroups_scope_prefix = prefix.to_string();
+        self
+    }
+
+    /// Set the cgroup the scope is created in, its path from the root of the
+    /// cgroup hierarchy, i.e. `/system.slice/app.service`, in place of a
+    /// systemd slice.
+    ///
+    /// The scope is a cgroup of the same name, created and removed directly
+    /// with no systemd asked. The caller must be able to write to `path`,
+    /// i.e. a service with `Delegate=yes`, and run in a cgroup beneath it,
+    /// i.e. its `DelegateSubgroup=`.
+    #[cfg(feature = "cgroups")]
+    pub fn cgroups_parent<P: AsRef<Path>>(&mut self, path: P) -> &mut Self {
+        self.cgroups_parent = Some(path.as_ref().to_path_buf());
         self
     }
 
