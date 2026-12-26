@@ -8,5 +8,7 @@ pub enum Error {
     #[error(transparent)]
     CreateCgroupSetupError(#[from] libcgroups::common::CreateCgroupSetupError),
     #[error(transparent)]
+    IoError(#[from] std::io::Error),
+    #[error(transparent)]
     OciSpecError(#[from] oci_spec::OciSpecError),
 }

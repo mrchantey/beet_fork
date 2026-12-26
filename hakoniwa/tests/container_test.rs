@@ -1135,6 +1135,58 @@ mod container_test {
         );
     }
 
+    // The test's own cgroup is in one it may write, as beneath a user's systemd.
+    #[cfg(feature = "cgroups")]
+    #[test]
+    fn test_cgroups_delegated() {
+        use hakoniwa::cgroups::*;
+
+        let cgroup = fs::read_to_string("/proc/self/cgroup").unwrap();
+        let path = cgroup.lines().find_map(|l| l.strip_prefix("0::")).unwrap();
+        let delegated = path.rsplit_once('/').unwrap().0;
+
+        let output = Container::empty()
+            .cgroups_resources(Resources::default())
+            .cgroups_slice(delegated)
+            .cgroups_scope_prefix("hakoniwa-test")
+            .command("/bin/cat")
+            .arg("/proc/self/cgroup")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_contains!(
+            String::from_utf8_lossy(&output.stdout),
+            &format!("{delegated}/hakoniwa-test-")
+        );
+    }
+
+    #[cfg(feature = "cgroups")]
+    #[test]
+    fn test_cgroups_delegated_memory_without_swap() {
+        use hakoniwa::cgroups::*;
+
+        let cgroup = fs::read_to_string("/proc/self/cgroup").unwrap();
+        let path = cgroup.lines().find_map(|l| l.strip_prefix("0::")).unwrap();
+        let delegated = path.rsplit_once('/').unwrap().0;
+
+        let mut resources = Resources::default();
+        let mut memory = Memory::default();
+        memory.limit(64 * 1024 * 1024).swap(64 * 1024 * 1024);
+        resources.memory(memory);
+
+        let output = Container::empty()
+            .cgroups_resources(resources)
+            .cgroups_slice(delegated)
+            .cgroups_scope_prefix("hakoniwa-test")
+            .command("/bin/sh")
+            .arg("-c")
+            .arg("cd /sys/fs/cgroup$(sed -n s/^0:://p /proc/self/cgroup) && cat memory.max memory.swap.max")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "67108864\n0\n");
+    }
+
     #[cfg(feature = "landlock")]
     #[test]
     fn test_landlock_fs_readable() {
