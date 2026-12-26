@@ -5,6 +5,7 @@
 #![cfg_attr(clippy, deny(warnings))]
 
 pub mod event;
+#[cfg(feature = "pty")]
 pub mod event_loop;
 pub mod grid;
 pub mod index;
@@ -12,6 +13,7 @@ pub mod selection;
 pub mod sync;
 pub mod term;
 pub mod thread;
+#[cfg(feature = "pty")]
 pub mod tty;
 pub mod vi_mode;
 

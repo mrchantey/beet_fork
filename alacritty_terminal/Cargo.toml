@@ -22,31 +22,42 @@ name = "alacritty_terminal"
 [workspace]
 
 [features]
-default = ["serde"]
+default = ["pty", "serde"]
+pty = [
+    "dep:home",
+    "dep:libc",
+    "dep:miow",
+    "dep:piper",
+    "dep:polling",
+    "dep:rustix",
+    "dep:rustix-openpty",
+    "dep:signal-hook",
+    "dep:windows-sys",
+]
 serde = ["dep:serde", "bitflags/serde", "vte/serde"]
 
 [dependencies]
 base64 = "0.22.0"
 bitflags = "2.4.1"
-home = "0.5.5"
-libc = "0.2"
+home = { version = "0.5.5", optional = true }
+libc = { version = "0.2", optional = true }
 log = "0.4"
 parking_lot = "0.12.0"
-polling = "3.8.0"
+polling = { version = "3.8.0", optional = true }
 regex-automata = "0.4.3"
 unicode-width = "0.2.0"
 vte = { version = "0.15.0", default-features = false, features = ["std", "ansi"] }
 serde = { version = "1", features = ["derive", "rc"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix-openpty = "0.2.0"
-rustix = { version = "1.0.0", default-features = false, features = ["std"] }
-signal-hook = "0.4.3"
+rustix-openpty = { version = "0.2.0", optional = true }
+rustix = { version = "1.0.0", optional = true, default-features = false, features = ["std"] }
+signal-hook = { version = "0.4.3", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-piper = "0.2.1"
-miow = "0.6.0"
-windows-sys = { version = "0.59.0", features = [
+piper = { version = "0.2.1", optional = true }
+miow = { version = "0.6.0", optional = true }
+windows-sys = { version = "0.59.0", optional = true, features = [
     "Win32_System_Console",
     "Win32_Foundation",
     "Win32_Security",
