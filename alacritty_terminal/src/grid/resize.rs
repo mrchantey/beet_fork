@@ -65,6 +65,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         self.cursor.point.line += from_history;
 
         self.display_offset = self.display_offset.saturating_sub(lines_added);
+        self.scrolled_lines = self.scrolled_lines.saturating_sub(from_history);
         self.decrease_scroll_limit(lines_added);
     }
 

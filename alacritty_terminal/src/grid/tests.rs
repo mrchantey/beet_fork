@@ -54,6 +54,29 @@ fn scroll_up() {
     assert_eq!(grid[Line(9)].occ, 0);
 }
 
+// Scrolled lines are counted past the history limit and given back when pulled from history.
+#[test]
+fn scrolled_lines() {
+    let mut grid = Grid::<usize>::new(3, 1, 2);
+
+    grid.scroll_up::<usize>(&(Line(0)..Line(3)), 1);
+    grid.scroll_up::<usize>(&(Line(0)..Line(3)), 3);
+    assert_eq!(grid.scrolled_lines(), 4);
+    assert_eq!(grid.history_size(), 2);
+
+    // Only a region at the top of the screen scrolls into history.
+    grid.scroll_up::<usize>(&(Line(1)..Line(3)), 1);
+    assert_eq!(grid.scrolled_lines(), 4);
+
+    grid.clear_history();
+    assert_eq!(grid.scrolled_lines(), 4);
+
+    grid.scroll_up::<usize>(&(Line(0)..Line(3)), 1);
+    grid.resize::<usize>(false, 5, 1);
+    assert_eq!(grid.history_size(), 0);
+    assert_eq!(grid.scrolled_lines(), 5);
+}
+
 // Scroll down moves lines downward.
 #[test]
 fn scroll_down() {

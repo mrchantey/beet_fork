@@ -135,6 +135,10 @@ pub struct Grid<T> {
 
     /// Maximum number of lines in history.
     max_scroll_limit: usize,
+
+    /// Number of lines which have scrolled off the top of the screen.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    scrolled_lines: usize,
 }
 
 impl<T: GridCell + Default + PartialEq> Grid<T> {
@@ -142,6 +146,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         Grid {
             raw: Storage::with_capacity(lines, columns),
             max_scroll_limit,
+            scrolled_lines: 0,
             display_offset: 0,
             saved_cursor: Cursor::default(),
             cursor: Cursor::default(),
@@ -272,6 +277,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         if region.start == 0 {
             // Create scrollback for the new lines.
             self.increase_scroll_limit(positions);
+            self.scrolled_lines += positions;
 
             // Swap the lines fixed at the top to their target positions after rotation.
             //
@@ -431,6 +437,17 @@ impl<T> Grid<T> {
     #[inline]
     pub fn display_offset(&self) -> usize {
         self.display_offset
+    }
+
+    /// Number of lines which have scrolled off the top of the screen, including those no longer in
+    /// history.
+    ///
+    /// This is the absolute index of the topmost visible line, so together with
+    /// [`Dimensions::history_size`] it identifies a line for as long as history holds it. Reflowing
+    /// lines to another number of columns does not change it.
+    #[inline]
+    pub fn scrolled_lines(&self) -> usize {
+        self.scrolled_lines
     }
 
     #[inline]
