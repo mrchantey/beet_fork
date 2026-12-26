@@ -1,17 +1,28 @@
 [package]
 authors = ["Joe Wilm <joe@jwilm.com>", "Christian Duerr <contact@christianduerr.com>"]
-description = "Parser for implementing terminal emulators"
-repository = "https://github.com/alacritty/vte"
+description = "A fork of vte for beet: Parser for implementing terminal emulators"
+repository = "https://github.com/mrchantey/beet_fork"
 documentation = "https://docs.rs/vte/"
 keywords = ["ansi", "vte", "parser", "terminal"]
 categories = ["parsing", "no-std"]
 exclude = ["/.travis.yml"]
 readme = "README.md"
 license = "Apache-2.0 OR MIT"
-version = "0.15.0"
-name = "vte"
+version = "0.15.0-beet.1"
+name = "beet_fork_vte"
 edition = "2021"
 rust-version = "1.62.1"
+
+# the release this fork is based on, which `just upstream` checks
+[package.metadata.beet_fork]
+upstream = "https://github.com/alacritty/vte"
+crate = "vte"
+base = "0.15.0"
+
+[lib]
+name = "vte"
+
+[workspace]
 
 [features]
 ansi = ["log", "cursor-icon", "bitflags"]
