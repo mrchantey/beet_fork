@@ -46,7 +46,7 @@ parking_lot = "0.12.0"
 polling = { version = "3.8.0", optional = true }
 regex-automata = "0.4.3"
 unicode-width = "0.2.0"
-vte = { version = "0.15.0", default-features = false, features = ["std", "ansi"] }
+vte = { package = "beet_fork_vte", version = "0.15.0-beet.1", path = "../vte", default-features = false, features = ["std", "ansi"] }
 serde = { version = "1", features = ["derive", "rc"], optional = true }
 
 [target.'cfg(unix)'.dependencies]

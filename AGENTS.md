@@ -17,7 +17,8 @@ beet_fork
 ├── upstream.py          each fork against its upstream, `just upstream`
 ├── alacritty_terminal   one folder per fork, named as upstream's crate
 ├── hakoniwa
-└── shrike
+├── shrike
+└── vte
 ```
 
 - **The manifest** renames the package to `beet_fork_<crate>` and keeps upstream's library name (`[lib] name = "<crate>"`), so upstream's tests, docs and examples build unchanged. Its version is `<base>-beet.<n>`, the upstream release it is based on and our nth publish on it. `[package.metadata.beet_fork]` names the `upstream` repository, its `crate` and the `base` release, and the `pr` once one is opened.
@@ -66,6 +67,7 @@ Every fork's change is offered upstream as a pull request, written and opened by
 
 | fork | upstream | base | the change | upstream pull request |
 | --- | --- | --- | --- | --- |
-| `alacritty_terminal` | [alacritty/alacritty](https://github.com/alacritty/alacritty) | 0.26.0 | a `pty` feature, on by default, holds the `tty` and `event_loop` modules and what only they use, so beet takes the terminal alone, which then builds for wasm. Without it `polling` refuses every target with no poll of its own. A cell holds at most 32 zerowidth characters, which upstream lets a program write without end | not yet offered |
+| `alacritty_terminal` | [alacritty/alacritty](https://github.com/alacritty/alacritty) | 0.26.0 | a `pty` feature, on by default, holds the `tty` and `event_loop` modules and what only they use, so beet takes the terminal alone, which then builds for wasm. Without it `polling` refuses every target with no poll of its own. What a program writes no longer grows without end: a cell holds at most 32 zerowidth characters, a title 1024 characters, copied for each of the 4096 the stack holds, and a link 4096 bytes. A reset reports the title it clears | not yet offered |
 | `hakoniwa` | [souk4711/hakoniwa](https://github.com/souk4711/hakoniwa) | 1.8.1 | `Container::cgroups_slice` and `cgroups_scope_prefix` name the systemd slice and scope a sandbox's cgroup is made in, which upstream hardcodes as `hakoniwa.slice` and `hakoniwa-<pid>.scope`, so beet holds a sandbox beneath the slice its caller names. Its suite needs `aria2c` (Arch's `aria2`), as upstream's CI image has it | [#216](https://github.com/souk4711/hakoniwa/pull/216), open |
 | `shrike` | [jcalabro/shrike](https://github.com/jcalabro/shrike) | 0.10.0 | the browser's clock is built with `syntax`, the feature bringing the `js-sys` it reads, so `mst` and `car` alone build for wasm. With `syntax` they build too, but at the one `wasm-bindgen` upstream pins, which beet's own pin excludes | [#11](https://github.com/jcalabro/shrike/pull/11), open |
+| `vte` | [alacritty/vte](https://github.com/alacritty/vte) | 0.15.0 | with `std`, an operating system command longer than 1 MiB is read to its end and never dispatched, which upstream holds without end. Beet reads a terminal's input with it and `alacritty_terminal` a program's output | not yet offered |

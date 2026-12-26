@@ -41,6 +41,12 @@ pub const MIN_SCREEN_LINES: usize = 1;
 /// Max size of the window title stack.
 const TITLE_STACK_MAX_DEPTH: usize = 4096;
 
+/// Max characters of a title, the rest dropped, as each one on the stack is a copy.
+const TITLE_MAX_CHARS: usize = 1024;
+
+/// Max bytes of a hyperlink, one longer being no link, as history may hold one for each cell.
+const HYPERLINK_MAX_BYTES: usize = 4096;
+
 /// Default semantic escape characters.
 pub const SEMANTIC_ESCAPE_CHARS: &str = ",│`|:\"' ()[]{}<>\t";
 
@@ -1853,6 +1859,7 @@ impl<T: EventListener> Handler for Term<T> {
         self.mode &= TermMode::VI;
         self.mode.insert(TermMode::default());
 
+        self.event_proxy.send_event(Event::ResetTitle);
         self.event_proxy.send_event(Event::CursorBlinkingChange);
         self.mark_fully_damaged();
     }
@@ -1873,7 +1880,12 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn set_hyperlink(&mut self, hyperlink: Option<Hyperlink>) {
         trace!("Setting hyperlink: {hyperlink:?}");
-        self.grid.cursor.template.set_hyperlink(hyperlink.map(|e| e.into()));
+        let hyperlink = hyperlink
+            .filter(|link| {
+                link.uri.len() + link.id.as_ref().map_or(0, String::len) <= HYPERLINK_MAX_BYTES
+            })
+            .map(|link| link.into());
+        self.grid.cursor.template.set_hyperlink(hyperlink);
     }
 
     /// Set a terminal attribute.
@@ -2220,6 +2232,13 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn set_title(&mut self, title: Option<String>) {
         trace!("Setting title to '{title:?}'");
+
+        let title = title.map(|mut title| {
+            if let Some((end, _)) = title.char_indices().nth(TITLE_MAX_CHARS) {
+                title.truncate(end);
+            }
+            title
+        });
 
         self.title.clone_from(&title);
 
@@ -3289,6 +3308,42 @@ mod tests {
         term.title = Some("Test".into());
         term.set_title(None);
         assert_eq!(term.title, None);
+    }
+
+    #[test]
+    fn bounds_title_length() {
+        let mut term = Term::new(Config::default(), &TermSize::new(7, 17), VoidListener);
+        term.set_title(Some("é".repeat(TITLE_MAX_CHARS + 1)));
+        assert_eq!(term.title, Some("é".repeat(TITLE_MAX_CHARS)));
+    }
+
+    #[test]
+    fn reset_reports_title() {
+        #[derive(Clone, Default)]
+        struct Listener(std::rc::Rc<std::cell::Cell<bool>>);
+        impl EventListener for Listener {
+            fn send_event(&self, event: Event) {
+                self.0.set(self.0.get() || matches!(event, Event::ResetTitle));
+            }
+        }
+
+        let listener = Listener::default();
+        let mut term = Term::new(Config::default(), &TermSize::new(7, 17), listener.clone());
+        term.set_title(Some("Test".into()));
+        assert!(!listener.0.get());
+        term.reset_state();
+        assert!(listener.0.get());
+    }
+
+    #[test]
+    fn drops_hyperlinks_longer_than_is_held() {
+        let mut term = Term::new(Config::default(), &TermSize::new(7, 17), VoidListener);
+        let mut linked = |bytes: usize| {
+            term.set_hyperlink(Some(Hyperlink { id: None, uri: "x".repeat(bytes) }));
+            term.grid.cursor.template.hyperlink().is_some()
+        };
+        assert!(linked(HYPERLINK_MAX_BYTES));
+        assert!(!linked(HYPERLINK_MAX_BYTES + 1));
     }
 
     #[test]
