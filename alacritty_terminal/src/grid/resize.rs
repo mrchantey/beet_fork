@@ -100,6 +100,8 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
 
     /// Grow number of columns in each row, reflowing if necessary.
     fn grow_columns(&mut self, reflow: bool, columns: usize) {
+        let history_size = self.history_size();
+
         // Check if a row needs to be wrapped.
         let should_reflow = |row: &Row<T>| -> bool {
             let len = Column(row.len());
@@ -238,12 +240,18 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
 
         self.raw.replace_inner(new_raw);
 
+        // Lines merged in history leave fewer above the screen.
+        self.scrolled_lines =
+            (self.scrolled_lines + self.history_size()).saturating_sub(history_size);
+
         // Clamp display offset in case lines above it got merged.
         self.display_offset = min(self.display_offset, self.history_size());
     }
 
     /// Shrink number of columns in each row, reflowing if necessary.
     fn shrink_columns(&mut self, reflow: bool, columns: usize) {
+        let history_size = self.history_size();
+
         self.columns = columns;
 
         // Remove the linewrap special case, by moving the cursor outside of the grid.
@@ -366,6 +374,11 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
 
         // Reverse iterator and use it as the new grid storage.
         let mut reversed: Vec<Row<T>> = new_raw.drain(..).rev().collect();
+
+        // Lines split in history leave more above the screen, those past its limit among them.
+        self.scrolled_lines =
+            (self.scrolled_lines + reversed.len()).saturating_sub(self.lines + history_size);
+
         reversed.truncate(self.max_scroll_limit + self.lines);
         self.raw.replace_inner(reversed);
 

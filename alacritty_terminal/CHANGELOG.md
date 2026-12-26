@@ -14,7 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - `pty` feature, enabled by default, for the `tty` and `event_loop` modules, so the terminal alone
   builds where there is no PTY, like `wasm32-unknown-unknown`
-- `Grid::scrolled_lines` for the number of lines scrolled off the top of the screen
+- `Grid::scrolled_lines` for the number of lines above the screen, including those no longer in
+  history
 
 ### Fixed
 

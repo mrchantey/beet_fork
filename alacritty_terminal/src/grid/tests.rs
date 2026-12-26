@@ -3,6 +3,7 @@
 use super::*;
 
 use crate::term::cell::Cell;
+use crate::vte::ansi::Color;
 
 impl GridCell for usize {
     fn is_empty(&self) -> bool {
@@ -75,6 +76,30 @@ fn scrolled_lines() {
     grid.resize::<usize>(false, 5, 1);
     assert_eq!(grid.history_size(), 0);
     assert_eq!(grid.scrolled_lines(), 5);
+}
+
+// Scrolled lines follow the lines a reflow splits and merges in history, kept or not.
+#[test]
+fn scrolled_lines_reflow() {
+    let mut grid = Grid::<Cell>::new(1, 4, 3);
+    for (column, c) in "1234".chars().enumerate() {
+        grid[Line(0)][Column(column)] = cell(c);
+    }
+    grid.scroll_up::<Color>(&(Line(0)..Line(1)), 1);
+    assert_eq!(grid.scrolled_lines(), 1);
+
+    grid.resize(true, 1, 2);
+    assert_eq!(grid.history_size(), 2);
+    assert_eq!(grid.scrolled_lines(), 2);
+
+    grid.resize(true, 1, 4);
+    assert_eq!(grid.history_size(), 1);
+    assert_eq!(grid.scrolled_lines(), 1);
+
+    // The first of the four lines this makes is past the history limit.
+    grid.resize(true, 1, 1);
+    assert_eq!(grid.history_size(), 3);
+    assert_eq!(grid.scrolled_lines(), 4);
 }
 
 // Scroll down moves lines downward.

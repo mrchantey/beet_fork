@@ -136,7 +136,7 @@ pub struct Grid<T> {
     /// Maximum number of lines in history.
     max_scroll_limit: usize,
 
-    /// Number of lines which have scrolled off the top of the screen.
+    /// Number of lines above the screen, including those no longer in history.
     #[cfg_attr(feature = "serde", serde(skip))]
     scrolled_lines: usize,
 }
@@ -439,12 +439,12 @@ impl<T> Grid<T> {
         self.display_offset
     }
 
-    /// Number of lines which have scrolled off the top of the screen, including those no longer in
-    /// history.
+    /// Number of lines above the screen, including those no longer in history.
     ///
-    /// This is the absolute index of the topmost visible line, so together with
-    /// [`Dimensions::history_size`] it identifies a line for as long as history holds it. Reflowing
-    /// lines to another number of columns does not change it.
+    /// This is the absolute index of the screen's first line, whatever the display offset, and
+    /// never less than [`Dimensions::history_size`], so a line keeps its index for as long as
+    /// history holds it. Only reflowing to another number of columns changes the index of a
+    /// line, since it splits and merges the lines before it.
     #[inline]
     pub fn scrolled_lines(&self) -> usize {
         self.scrolled_lines
