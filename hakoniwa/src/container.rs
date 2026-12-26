@@ -431,6 +431,12 @@ impl Container {
 
     /// Set the systemd slice the cgroup's scope is created beneath,
     /// `hakoniwa.slice` by default.
+    ///
+    /// An absolute path is instead a cgroup by its path from the root of the
+    /// hierarchy, i.e. `/system.slice/app.service`, and the scope is created
+    /// beneath it directly, with no systemd asked. The caller must be able to
+    /// write to it, i.e. a service with `Delegate=yes`, and run in a cgroup
+    /// beneath it, i.e. its `DelegateSubgroup=`.
     #[cfg(feature = "cgroups")]
     pub fn cgroups_slice(&mut self, slice: &str) -> &mut Self {
         self.cgroups_slice = slice.to_string();
