@@ -125,6 +125,22 @@ pub(crate) fn set_pdeathsig(sig: Signal) -> Result<()> {
     map_err!(prctl::set_pdeathsig(sig))
 }
 
+/// Whether every write end of the pipe `fd` reads from is closed.
+pub(crate) fn is_hung_up(fd: RawFd) -> Result<bool> {
+    let mut fds = libc::pollfd {
+        fd,
+        events: 0,
+        revents: 0,
+    };
+    if unsafe { libc::poll(&mut fds, 1, 0) } == ERRNO_SENTINEL {
+        let err = Errno::last();
+        let err = format!("poll({fd}) => {err}");
+        Err(Error::SysError(err))
+    } else {
+        Ok(fds.revents & libc::POLLHUP != 0)
+    }
+}
+
 pub(crate) fn set_no_new_privs() -> Result<()> {
     map_err!(prctl::set_no_new_privs())
 }

@@ -1,8 +1,10 @@
 #[cfg(test)]
 mod child_test {
+    use std::io::prelude::*;
+    use std::sync::mpsc;
     use std::{thread, time};
 
-    use hakoniwa::{Command, Container, Runctl};
+    use hakoniwa::{Command, Container, Runctl, Stdio};
 
     fn command(program: &str) -> Command {
         Container::new().rootfs("/").unwrap().command(program)
@@ -132,6 +134,23 @@ mod child_test {
 
             let status = child.wait().unwrap();
             assert!(status.success());
+        }
+    }
+
+    #[test]
+    fn test_kill_leaves_no_process() {
+        for _ in 0..200 {
+            let mut cmd = command_as_tracee("/bin/sleep");
+            let mut child = cmd.arg("1").stdout(Stdio::piped()).spawn().unwrap();
+            let mut stdout = child.stdout.take().unwrap();
+
+            child.kill().unwrap();
+
+            // Reads to the end once every process holding the pipe is gone.
+            let (tx, rx) = mpsc::channel();
+            thread::spawn(move || tx.send(stdout.read_to_end(&mut vec![]).is_ok()));
+            assert_eq!(rx.recv_timeout(time::Duration::from_secs(5)), Ok(true));
+            child.wait().unwrap();
         }
     }
 }

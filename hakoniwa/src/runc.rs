@@ -132,15 +132,22 @@ fn exec_imp(
 
     // Fork the specified program as a child process rather than running it
     // directly. This is useful when creating a new PID namespace.
+    let (alive_reader, alive_writer) = std::io::pipe()?;
     match sys::fork()? {
         ForkResult::Parent { child, .. } => {
+            // Held open, and never written to, for as long as this process lives.
+            let _alive_writer = alive_writer;
+            drop(alive_reader);
             notify::notify_mainp_setup_success(writer_ref)?;
             reap(child, command, container)
         }
-        ForkResult::Child => match spawn(command, container, writer) {
-            Ok(_) => unreachable!("runc::exec_imp"),
-            Err(err) => process_exit_with_failure!(err),
-        },
+        ForkResult::Child => {
+            drop(alive_writer);
+            match spawn(command, container, writer, alive_reader) {
+                Ok(_) => unreachable!("runc::exec_imp"),
+                Err(err) => process_exit_with_failure!(err),
+            }
+        }
     }
 }
 
@@ -240,12 +247,22 @@ fn reap_proc_status(pid: Pid, container: &Container) -> Result<Option<ProcPidSta
     Ok(ProcPidStatus::from_procfs_status(status))
 }
 
-fn spawn(command: &Command, container: &Container, writer: &mut Option<PipeWriter>) -> Result<()> {
+fn spawn(
+    command: &Command,
+    container: &Container,
+    writer: &mut Option<PipeWriter>,
+    alive_reader: PipeReader,
+) -> Result<()> {
     // Close FDs.
     drop(writer.take());
 
-    // Die with parent.
+    // Die with parent, even one that died before this was set, which sends no
+    // signal and which getppid() cannot tell from inside a new PID namespace.
     sys::set_pdeathsig(Signal::SIGKILL)?;
+    if sys::is_hung_up(alive_reader.as_raw_fd())? {
+        process_exit_with_failure!();
+    }
+    drop(alive_reader);
 
     // Mount procfs, etc.
     unshare::tidyup(command, container)?;
