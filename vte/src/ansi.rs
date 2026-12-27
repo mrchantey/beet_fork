@@ -293,6 +293,11 @@ impl<T: Timeout> Processor<T> {
         &self.state.sync_state.timeout
     }
 
+    /// The parser the bytes are read by.
+    pub fn parser(&self) -> &crate::Parser {
+        &self.parser
+    }
+
     /// Process a new byte from the PTY.
     #[inline]
     pub fn advance<H>(&mut self, handler: &mut H, bytes: &[u8])
