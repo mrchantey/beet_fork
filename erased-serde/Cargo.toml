@@ -48,6 +48,10 @@ harness = false
 [workspace]
 members = ["explanation", "tests/crate"]
 
+# as cargo quiets a released crate
+[lints.rust]
+warnings = "allow"
+
 # carried under upstream's own name, by `[patch.crates-io]`
 [package.metadata.beet_fork]
 upstream = "https://github.com/dtolnay/erased-serde"

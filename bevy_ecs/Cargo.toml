@@ -151,6 +151,10 @@ path = "examples/resources.rs"
 name = "change_detection"
 path = "examples/change_detection.rs"
 
+# as cargo quiets a released crate
+[lints.rust]
+warnings = "allow"
+
 # carried under upstream's own name, by `[patch.crates-io]`
 [package.metadata.beet_fork]
 upstream = "https://github.com/bevyengine/bevy"
