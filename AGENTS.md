@@ -1,6 +1,6 @@
 # beet_fork
 
-The crates beet depends on that we have changed and upstream has not yet released, each published under our own name, `beet_fork_<crate>`, until upstream releases the change.
+The crates beet depends on that we have changed and upstream has not yet released, most of them published under our own name, `beet_fork_<crate>`, until upstream releases the change. A few are [patches](#patches), carried under the crate's own name and never published.
 
 ## When to fork
 
@@ -16,6 +16,7 @@ beet_fork
 ├── AGENTS.md            this file, and the list of forks
 ├── upstream.py          each fork against its upstream, `just upstream`
 ├── alacritty_terminal   one folder per fork, named as upstream's crate
+├── erased-serde         a patch
 ├── hakoniwa
 ├── shrike
 └── vte
@@ -30,6 +31,20 @@ beet_fork
 
   A clone of beet needs `beet_fork` beside it, as `~/me` holds them.
 - **The diff stays the change.** A fork holds upstream's files and our commits on them, nothing reformatted and nothing else fixed, so `git diff` against its first commit is the whole fork.
+
+## Patches
+
+A crate that others beet depends on use too, ie `erased-serde`, cannot be renamed: the graph would hold it twice. Its copy keeps upstream's name and version, and `[patch.crates-io]` puts it in the place of the released crate throughout the build:
+
+```toml
+[patch.crates-io]
+erased-serde = { path = "../beet_fork/erased-serde" }
+```
+
+- **A patch changes speed or size, never an API beet calls.** Cargo reads `[patch]` from the workspace being built alone, so whoever takes beet from crates.io builds with the released crate. Beet must compile and pass against it, which the nightly checks.
+- **Each repository whose binary gains declares it**, beet and beet_esp today.
+- **Its version is the one the lock holds**, or Cargo sets the patch aside with a warning and builds the released crate. `just check-patches` in each repository fails on one set aside. Moving beet to a new release of the crate moves the patch with it, as [below](#moving-onto-a-new-upstream-release), keeping upstream's version.
+- **Its manifest** changes only to name released siblings where upstream names paths, and to hold `[package.metadata.beet_fork]` with `patch = true`.
 
 ## Making a fork
 
@@ -68,6 +83,7 @@ Every fork's change is offered upstream as a pull request, written and opened by
 | fork | upstream | base | the change | upstream pull request |
 | --- | --- | --- | --- | --- |
 | `alacritty_terminal` | [alacritty/alacritty](https://github.com/alacritty/alacritty) | 0.26.0 | a `pty` feature, on by default, holds the `tty` and `event_loop` modules and what only they use, so beet takes the terminal alone, which then builds for wasm. Without it `polling` refuses every target with no poll of its own. What a program writes no longer grows without end: a cell holds at most 32 zerowidth characters, a title 1024 characters, copied for each of the 4096 the stack holds, and a link 4096 bytes. A reset reports the title it clears. `Grid::scrolled_lines` counts the lines above the screen, those no longer kept too, through a reflow as well, so beet names a line of history by its place in all a program printed. What a terminal keeps beside what it shows is read by accessors, `inactive_grid`, `tab_stops`, `scroll_region`, `active_charset`, `title` and `title_stack`, so beet writes one out for another process to take up | not yet offered |
+| `erased-serde`, a patch | [dtolnay/erased-serde](https://github.com/dtolnay/erased-serde) | 0.4.12 | an erased visitor has one method taking which of serde's 27 to call, where upstream compiles each for every type erased, called or not. It is 127,744 bytes less of the M5Stick's firmware, for 3 to 8% more instructions a read | [#126](https://github.com/dtolnay/erased-serde/pull/126), declined: upstream prefers its own form. This waits on nothing there, and is carried for as long as beet needs the room |
 | `hakoniwa` | [souk4711/hakoniwa](https://github.com/souk4711/hakoniwa) | 1.8.1 | `Container::cgroups_slice` and `cgroups_scope_prefix` name the systemd slice and scope a sandbox's cgroup is made in, which upstream hardcodes as `hakoniwa.slice` and `hakoniwa-<pid>.scope`, so beet holds a sandbox beneath the slice its caller names. A slice given as an absolute path is a cgroup the caller may write itself, and the scope is made there with no systemd asked, its denial of swap written by the fork since libcgroups skips a 0, so a service delegated its own cgroup runs a sandbox where nobody is logged in. `Memory::high`, `Resources::oom_score_adj` and `Resources::oom_group` squeeze a sandbox before its limit and have the kernel kill it early and whole. A sandbox killed as it starts leaves no process behind, where its traced program, forked but not yet tied to its parent's death, stopped for ever. Its suite needs `aria2c` (Arch's `aria2`), as upstream's CI image has it | [#216](https://github.com/souk4711/hakoniwa/pull/216), closed, upstream holding the slice and scope names in its own form since [`d695070`](https://github.com/souk4711/hakoniwa/commit/d6950708), not yet released. The delegated scope, the memory settings and the end of a sandbox killed as it starts are not yet offered |
 | `shrike` | [jcalabro/shrike](https://github.com/jcalabro/shrike) | 0.10.0 | the browser's clock is built with `syntax`, the feature bringing the `js-sys` it reads, so `mst` and `car` alone build for wasm. With `syntax` they build too, but at the one `wasm-bindgen` upstream pins, which beet's own pin excludes | [#11](https://github.com/jcalabro/shrike/pull/11), open |
 | `vte` | [alacritty/vte](https://github.com/alacritty/vte) | 0.15.0 | with `std`, an operating system command longer than 1 MiB is read to its end and never dispatched, which upstream holds without end. `Parser::is_ground` and `Parser::partial_utf8`, and `ansi::Processor::parser`, say whether what was read so far ends mid-sequence or mid-character, so whoever takes a terminal up is told what to read first. Beet reads a terminal's input with it and `alacritty_terminal` a program's output | not yet offered |

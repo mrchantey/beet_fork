@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Lists each fork against its upstream: the release it is based on, upstream's latest
 release on crates.io, and its upstream pull request's state. Exits 1 if any fork is
-based on an older release than upstream's latest, so a suite running it fails."""
+based on an older release than upstream's latest, so a suite running it fails. A patch is
+based on the release beet's lock holds, which beet's own check keeps it to, so one behind
+is told and never fails."""
 import re
 import subprocess
 import sys
@@ -34,7 +36,7 @@ for manifest in sorted(root.glob("*/Cargo.toml")):
     fork = tomllib.loads(manifest.read_text())["package"]["metadata"]["beet_fork"]
     newest = latest(fork["crate"])
     stale = version(newest) > version(fork["base"])
-    behind |= stale
+    behind |= stale and not fork.get("patch", False)
     print(
         f"{manifest.parent.name}: based on {fork['base']}, upstream's latest {newest}"
         f"{' (behind)' if stale else ''}, pull request {pr_state(fork.get('pr'))}"

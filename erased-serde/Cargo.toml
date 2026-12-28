@@ -48,6 +48,14 @@ harness = false
 [workspace]
 members = ["explanation", "tests/crate"]
 
+# carried under upstream's own name, by `[patch.crates-io]`
+[package.metadata.beet_fork]
+upstream = "https://github.com/dtolnay/erased-serde"
+crate = "erased-serde"
+base = "0.4.12"
+patch = true
+pr = "https://github.com/dtolnay/erased-serde/pull/126"
+
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = [
