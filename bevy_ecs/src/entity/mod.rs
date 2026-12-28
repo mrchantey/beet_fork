@@ -1235,6 +1235,8 @@ pub struct EntityLocation {
 mod tests {
     use super::*;
     use alloc::format;
+    use bevy_platform::collections::HashSet;
+    use core::hash::BuildHasher;
 
     #[test]
     fn entity_niche_optimization() {
@@ -1521,5 +1523,24 @@ mod tests {
         entities.sort_unstable();
         entities.dedup();
         assert_eq!(pre_len, entities.len());
+    }
+
+    #[test]
+    fn entity_pairs_hash_apart() {
+        fn assert_apart(pair: impl Fn(Entity) -> (Entity, Entity)) {
+            let hashes: HashSet<u64> = (0..1000)
+                .map(|id| EntityHash.hash_one(pair(entity(id))))
+                .collect();
+            assert_eq!(hashes.len(), 1000);
+        }
+
+        let shared = entity(7);
+        assert_apart(|entity| (entity, shared));
+        assert_apart(|entity| (shared, entity));
+        assert_apart(|entity| (entity, entity));
+    }
+
+    fn entity(id: u32) -> Entity {
+        Entity::from_index(EntityIndex::from_raw_u32(id).unwrap())
     }
 }

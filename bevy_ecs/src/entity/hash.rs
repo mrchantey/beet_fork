@@ -45,6 +45,7 @@ impl Hasher for EntityHasher {
 
     #[inline]
     fn write_u64(&mut self, bits: u64) {
+        let bits = self.hash.rotate_left(32) ^ bits;
         // SwissTable (and thus `hashbrown`) cares about two things from the hash:
         // - H1: low bits (masked by `2ⁿ-1`) to pick the slot in which to store the item
         // - H2: high 7 bits are used to SIMD optimize hash collision probing
