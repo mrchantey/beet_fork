@@ -305,8 +305,8 @@ impl ReflectComponent {
     }
 }
 
-/// Measurement only: every function empty and shared by every type, so a
-/// component compiles none of its own.
+/// Measurement only: every function but registering empty and shared by every
+/// type, so a component compiles only its registration.
 const EMPTY: ReflectComponentFns = ReflectComponentFns {
     insert: |_, _, _| {},
     apply: |_, _| {},
@@ -324,6 +324,10 @@ const EMPTY: ReflectComponentFns = ReflectComponentFns {
 
 impl<C: Component + Reflect + TypePath> CreateTypeData<C> for ReflectComponent {
     fn create_type_data(_input: ()) -> Self {
-        ReflectComponent(EMPTY)
+        // registering kept: a component's hooks and what it requires are its own
+        ReflectComponent(ReflectComponentFns {
+            register_component: |world| world.register_component::<C>(),
+            ..EMPTY
+        })
     }
 }
