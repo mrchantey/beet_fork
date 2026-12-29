@@ -1896,6 +1896,22 @@ impl<T: EventListener> Handler for Term<T> {
     }
 
     #[inline]
+    fn soft_reset(&mut self) {
+        trace!("Soft resetting");
+        self.damage_cursor();
+        self.mode.remove(
+            TermMode::APP_CURSOR | TermMode::APP_KEYPAD | TermMode::ORIGIN | TermMode::INSERT,
+        );
+        // xterm wraps after one, unlike the VT220.
+        self.mode.insert(TermMode::SHOW_CURSOR | TermMode::LINE_WRAP);
+        self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
+        self.active_charset = Default::default();
+        self.grid.cursor.charsets = Default::default();
+        self.grid.cursor.template = Default::default();
+        self.grid.saved_cursor = Default::default();
+    }
+
+    #[inline]
     fn reverse_index(&mut self) {
         trace!("Reversing index");
         // If cursor is at the top.
@@ -3364,6 +3380,31 @@ mod tests {
         assert!(!listener.0.get());
         term.reset_state();
         assert!(listener.0.get());
+    }
+
+    #[test]
+    fn soft_reset_leaves_what_is_drawn() {
+        let mut term = Term::new(Config::default(), &TermSize::new(5, 5), VoidListener);
+        let mut parser: ansi::Processor = ansi::Processor::new();
+        parser.advance(
+            &mut term,
+            b"\x1b[?1h\x1b=\x1b[4h\x1b[?7l\x1b[?25l\x1b[2;4r\x1b[?6h\x1b(0\x1b[1;31ma\x1b7",
+        );
+        let point = term.grid().cursor.point;
+        assert_ne!(point, Point::default());
+
+        parser.advance(&mut term, b"\x1b[!p");
+        assert_eq!(*term.mode(), TermMode::default());
+        assert_eq!(*term.scroll_region(), Line(0)..Line(5));
+        assert_eq!(term.grid().cursor.point, point);
+        assert_eq!(term.grid()[Line(1)][Column(0)].fg, Color::Named(NamedColor::Red));
+
+        // What follows is drawn plain, and read as it is.
+        parser.advance(&mut term, b"q\x1b8");
+        let cell = &term.grid()[point];
+        assert_eq!((cell.c, cell.flags), ('q', Flags::empty()));
+        assert_eq!(cell.fg, Color::Named(NamedColor::Foreground));
+        assert_eq!(term.grid().cursor.point, Point::default());
     }
 
     #[test]

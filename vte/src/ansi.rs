@@ -298,6 +298,17 @@ impl<T: Timeout> Processor<T> {
         &self.parser
     }
 
+    /// The character last drawn, which `CSI Ps b` repeats.
+    pub fn preceding_char(&self) -> Option<char> {
+        self.state.preceding_char
+    }
+
+    /// Take `preceding_char` as the character last drawn, i.e. by a processor
+    /// this one carries on from.
+    pub fn set_preceding_char(&mut self, preceding_char: Option<char>) {
+        self.state.preceding_char = preceding_char;
+    }
+
     /// Process a new byte from the PTY.
     #[inline]
     pub fn advance<H>(&mut self, handler: &mut H, bytes: &[u8])
@@ -622,6 +633,11 @@ pub trait Handler {
 
     /// Reset terminal state.
     fn reset_state(&mut self) {}
+
+    /// Reset the modes, the margins, the character sets, the attributes and
+    /// the saved cursor, leaving what is drawn and the cursor where they are
+    /// (DECSTR).
+    fn soft_reset(&mut self) {}
 
     /// Reverse Index.
     ///
@@ -1705,6 +1721,7 @@ where
             },
             ('n', []) => handler.device_status(next_param_or(0) as usize),
             ('P', []) => handler.delete_chars(next_param_or(1) as usize),
+            ('p', [b'!']) => handler.soft_reset(),
             ('p', [b'$']) => {
                 let mode = next_param_or(0);
                 handler.report_mode(Mode::new(mode));
@@ -2051,6 +2068,8 @@ mod tests {
         identity_reported: bool,
         color: Option<Rgb>,
         reset_colors: Vec<usize>,
+        soft_resets: usize,
+        drawn: Vec<char>,
     }
 
     impl Handler for MockHandler {
@@ -2075,6 +2094,14 @@ mod tests {
             *self = Self::default();
         }
 
+        fn soft_reset(&mut self) {
+            self.soft_resets += 1;
+        }
+
+        fn input(&mut self, c: char) {
+            self.drawn.push(c);
+        }
+
         fn set_color(&mut self, _: usize, c: Rgb) {
             self.color = Some(c);
         }
@@ -2093,6 +2120,8 @@ mod tests {
                 identity_reported: false,
                 color: None,
                 reset_colors: Vec::new(),
+                soft_resets: 0,
+                drawn: Vec::new(),
             }
         }
     }
@@ -2440,6 +2469,27 @@ mod tests {
         parser.advance(&mut handler, b"\x1b[?2026l");
         assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
         assert_eq!(handler.attr.take(), Some(Attr::Underline));
+    }
+
+    #[test]
+    fn soft_reset() {
+        let mut parser = Processor::<TestSyncHandler>::new();
+        let mut handler = MockHandler::default();
+        parser.advance(&mut handler, b"\x1b[!p\x1b[p");
+        assert_eq!(handler.soft_resets, 1);
+    }
+
+    #[test]
+    fn repeats_the_character_another_drew() {
+        let mut first = Processor::<TestSyncHandler>::new();
+        let mut handler = MockHandler::default();
+        first.advance(&mut handler, "aé".as_bytes());
+        assert_eq!(first.preceding_char(), Some('é'));
+
+        let mut second = Processor::<TestSyncHandler>::new();
+        second.set_preceding_char(first.preceding_char());
+        second.advance(&mut handler, b"\x1b[2b");
+        assert_eq!(handler.drawn, ['a', 'é', 'é', 'é']);
     }
 
     #[test]

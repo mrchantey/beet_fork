@@ -1,6 +1,15 @@
 CHANGELOG
 =========
 
+## Unreleased
+
+- Operating system commands longer than 1 MiB, now `MAX_OSC_STD`, are read to
+    their end and dropped with the `std` feature
+- Added `Parser::is_ground`, `Parser::partial_utf8` and
+    `ansi::Processor::parser`
+- Added `ansi::Processor::preceding_char` and `set_preceding_char`
+- Support `CSI ! p` (DECSTR) as `ansi::Handler::soft_reset`
+
 ## 0.15.0
 
 - Support `CSI ? 5 W` to reset tabs stops to every 8th column

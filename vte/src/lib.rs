@@ -48,7 +48,7 @@ const MAX_OSC_RAW: usize = 1024;
 /// Most bytes of an Operating System Command held with the `std` feature, one
 /// longer being read to its end and never dispatched.
 #[cfg(feature = "std")]
-const MAX_OSC_STD: usize = 1 << 20;
+pub const MAX_OSC_STD: usize = 1 << 20;
 
 /// Parser for raw _VTE_ protocol which delegates actions to a [`Perform`]
 ///
