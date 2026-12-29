@@ -71,6 +71,7 @@ use crate::{
     },
 };
 use alloc::boxed::Box;
+use bevy_platform::sync::Arc;
 use bevy_ptr::{OwningPtr, Ptr, PtrMut};
 use bevy_reflect::{CreateTypeData, FromReflect, PartialReflect, Reflect, TypePath, TypeRegistry};
 use bevy_utils::prelude::DebugName;
@@ -81,7 +82,16 @@ use core::{any::TypeId, marker::PhantomData, mem::ManuallyDrop, ptr::NonNull};
 /// A [`ReflectComponent`] for type `T` can be obtained via
 /// [`bevy_reflect::TypeRegistration::data`].
 #[derive(Clone)]
-pub struct ReflectComponent(ReflectComponentFns);
+pub struct ReflectComponent(ReflectComponentKind);
+
+/// Where a [`ReflectComponent`] finds what it does.
+#[derive(Clone)]
+enum ReflectComponentKind {
+    /// The table of a type, handed to the functions every component shares.
+    Type(&'static ComponentVTable),
+    /// A custom implementation's own functions.
+    Custom(Arc<ReflectComponentFns>),
+}
 
 /// The raw function pointers needed to make up a [`ReflectComponent`].
 ///
@@ -141,13 +151,49 @@ pub struct ReflectComponentFns {
 }
 
 impl ReflectComponentFns {
-    /// Get the default set of [`ReflectComponentFns`] for a specific component type using its
-    /// [`CreateTypeData`] implementation.
+    /// Get the default set of [`ReflectComponentFns`] for a specific component type.
     ///
     /// This is useful if you want to start with the default implementation before overriding some
     /// of the functions to create a custom implementation.
     pub fn new<T: Component + FromReflect + TypePath>() -> Self {
-        <ReflectComponent as CreateTypeData<T>>::create_type_data(()).0
+        // each a shim handing the type's table to the one function doing the work
+        Self {
+            insert: |entity, reflected, registry| {
+                shared::insert(entity, reflected, registry, &VTableOf::<T>::VTABLE);
+            },
+            apply: |entity, reflected| shared::apply(entity, reflected, &VTableOf::<T>::VTABLE),
+            apply_or_insert_mapped: |entity, reflected, registry, mapper, mode| {
+                shared::apply_or_insert_mapped(
+                    entity,
+                    reflected,
+                    registry,
+                    mapper,
+                    mode,
+                    &VTableOf::<T>::VTABLE,
+                );
+            },
+            remove: |entity| shared::remove(entity, &VTableOf::<T>::VTABLE),
+            take: |entity| shared::take(entity, &VTableOf::<T>::VTABLE),
+            contains: |entity| shared::contains(entity, &VTableOf::<T>::VTABLE),
+            copy: |source_world, destination_world, source, destination, registry| {
+                shared::copy(
+                    source_world,
+                    destination_world,
+                    source,
+                    destination,
+                    registry,
+                    &VTableOf::<T>::VTABLE,
+                );
+            },
+            reflect: |entity| shared::reflect(entity, &VTableOf::<T>::VTABLE),
+            reflect_mut: |entity| shared::reflect_mut(entity, &VTableOf::<T>::VTABLE),
+            // SAFETY: the caller's
+            reflect_unchecked_mut: |entity| unsafe {
+                shared::reflect_unchecked_mut(entity, &VTableOf::<T>::VTABLE)
+            },
+            register_component: VTableOf::<T>::VTABLE.register,
+            map_entities: VTableOf::<T>::VTABLE.map_entities,
+        }
     }
 }
 
@@ -159,7 +205,12 @@ impl ReflectComponent {
         component: &dyn PartialReflect,
         registry: &TypeRegistry,
     ) {
-        (self.0.insert)(entity, component, registry);
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => {
+                shared::insert(entity, component, registry, vtable)
+            }
+            ReflectComponentKind::Custom(fns) => (fns.insert)(entity, component, registry),
+        };
     }
 
     /// Uses reflection to set the value of this [`Component`] type in the entity to the given value.
@@ -170,7 +221,10 @@ impl ReflectComponent {
     ///
     /// Will also panic if [`Component`] is immutable.
     pub fn apply<'a>(&self, entity: impl Into<EntityMut<'a>>, component: &dyn PartialReflect) {
-        (self.0.apply)(entity.into(), component);
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => shared::apply(entity.into(), component, vtable),
+            ReflectComponentKind::Custom(fns) => (fns.apply)(entity.into(), component),
+        };
     }
 
     /// Uses reflection to set the value of this [`Component`] type in the entity to the given value or insert a new one if it does not exist.
@@ -186,22 +240,47 @@ impl ReflectComponent {
         map: &mut dyn EntityMapper,
         relationship_hook_mode: RelationshipHookMode,
     ) {
-        (self.0.apply_or_insert_mapped)(entity, component, registry, map, relationship_hook_mode);
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => shared::apply_or_insert_mapped(
+                entity,
+                component,
+                registry,
+                map,
+                relationship_hook_mode,
+                vtable,
+            ),
+            ReflectComponentKind::Custom(fns) => (fns.apply_or_insert_mapped)(
+                entity,
+                component,
+                registry,
+                map,
+                relationship_hook_mode,
+            ),
+        };
     }
 
     /// Removes this [`Component`] type from the entity. Does nothing if it doesn't exist.
     pub fn remove(&self, entity: &mut EntityWorldMut) {
-        (self.0.remove)(entity);
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => shared::remove(entity, vtable),
+            ReflectComponentKind::Custom(fns) => (fns.remove)(entity),
+        };
     }
 
     /// Removes this [`Component`] from the entity and returns its previous value.
     pub fn take(&self, entity: &mut EntityWorldMut) -> Option<Box<dyn Reflect>> {
-        (self.0.take)(entity)
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => shared::take(entity, vtable),
+            ReflectComponentKind::Custom(fns) => (fns.take)(entity),
+        }
     }
 
     /// Returns whether entity contains this [`Component`]
     pub fn contains<'w, 's>(&self, entity: impl Into<FilteredEntityRef<'w, 's>>) -> bool {
-        (self.0.contains)(entity.into())
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => shared::contains(entity.into(), vtable),
+            ReflectComponentKind::Custom(fns) => (fns.contains)(entity.into()),
+        }
     }
 
     /// Gets the value of this [`Component`] type from the entity as a reflected reference.
@@ -209,7 +288,10 @@ impl ReflectComponent {
         &self,
         entity: impl Into<FilteredEntityRef<'w, 's>>,
     ) -> Option<&'w dyn Reflect> {
-        (self.0.reflect)(entity.into())
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => shared::reflect(entity.into(), vtable),
+            ReflectComponentKind::Custom(fns) => (fns.reflect)(entity.into()),
+        }
     }
 
     /// Gets the value of this [`Component`] type from the entity as a mutable reflected reference.
@@ -221,7 +303,10 @@ impl ReflectComponent {
         &self,
         entity: impl Into<FilteredEntityMut<'w, 's>>,
     ) -> Option<Mut<'w, dyn Reflect>> {
-        (self.0.reflect_mut)(entity.into())
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => shared::reflect_mut(entity.into(), vtable),
+            ReflectComponentKind::Custom(fns) => (fns.reflect_mut)(entity.into()),
+        }
     }
 
     /// # Safety
@@ -238,7 +323,12 @@ impl ReflectComponent {
         entity: UnsafeEntityCell<'a>,
     ) -> Option<Mut<'a, dyn Reflect>> {
         // SAFETY: safety requirements deferred to caller
-        unsafe { (self.0.reflect_unchecked_mut)(entity) }
+        unsafe {
+            match &self.0 {
+                ReflectComponentKind::Type(vtable) => shared::reflect_unchecked_mut(entity, vtable),
+                ReflectComponentKind::Custom(fns) => (fns.reflect_unchecked_mut)(entity),
+            }
+        }
     }
 
     /// Gets the value of this [`Component`] type from entity from `source_world` and [applies](Self::apply()) it to the value of this [`Component`] type in entity in `destination_world`.
@@ -254,18 +344,31 @@ impl ReflectComponent {
         destination_entity: Entity,
         registry: &TypeRegistry,
     ) {
-        (self.0.copy)(
-            source_world,
-            destination_world,
-            source_entity,
-            destination_entity,
-            registry,
-        );
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => shared::copy(
+                source_world,
+                destination_world,
+                source_entity,
+                destination_entity,
+                registry,
+                vtable,
+            ),
+            ReflectComponentKind::Custom(fns) => (fns.copy)(
+                source_world,
+                destination_world,
+                source_entity,
+                destination_entity,
+                registry,
+            ),
+        };
     }
 
     /// Register the type of this [`Component`] in [`World`], returning its [`ComponentId`].
     pub fn register_component(&self, world: &mut World) -> ComponentId {
-        (self.0.register_component)(world)
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => (vtable.register)(world),
+            ReflectComponentKind::Custom(fns) => (fns.register_component)(world),
+        }
     }
 
     /// Create a custom implementation of [`ReflectComponent`].
@@ -280,7 +383,7 @@ impl ReflectComponent {
     ///
     /// See [`ReflectComponentFns`] for more information.
     pub fn new(fns: ReflectComponentFns) -> Self {
-        Self(fns)
+        Self(ReflectComponentKind::Custom(Arc::new(fns)))
     }
 
     /// The underlying function pointers implementing methods on `ReflectComponent`.
@@ -299,13 +402,22 @@ impl ReflectComponent {
     ///
     /// [`TypeRegistration::data::<ReflectComponent>`]: bevy_reflect::TypeRegistration::data
     /// [`TypeRegistry::get`]: bevy_reflect::TypeRegistry::get
-    pub fn fn_pointers(&self) -> &ReflectComponentFns {
-        &self.0
+    ///
+    /// `None` for a [`ReflectComponent`] made from its type, which has none of
+    /// its own: [`ReflectComponentFns::new`] makes them.
+    pub fn fn_pointers(&self) -> Option<&ReflectComponentFns> {
+        match &self.0 {
+            ReflectComponentKind::Type(_) => None,
+            ReflectComponentKind::Custom(fns) => Some(fns),
+        }
     }
 
     /// Calls a dynamic version of [`Component::map_entities`].
     pub fn map_entities(&self, component: &mut dyn Reflect, func: &mut dyn EntityMapper) {
-        (self.0.map_entities)(component, func);
+        match &self.0 {
+            ReflectComponentKind::Type(vtable) => (vtable.map_entities)(component, func),
+            ReflectComponentKind::Custom(fns) => (fns.map_entities)(component, func),
+        };
     }
 }
 
@@ -555,54 +667,17 @@ mod shared {
 }
 
 impl<C: Component + Reflect + TypePath> CreateTypeData<C> for ReflectComponent {
-    // each a shim handing the type's table to the one function doing the work
     fn create_type_data(_input: ()) -> Self {
-        // TODO: Currently we panic if a component is immutable and you use
-        // reflection to mutate it. Perhaps the mutation methods should be fallible?
-        ReflectComponent(ReflectComponentFns {
-            insert: |entity, reflected, registry| {
-                shared::insert(entity, reflected, registry, &VTableOf::<C>::VTABLE);
-            },
-            apply: |entity, reflected| shared::apply(entity, reflected, &VTableOf::<C>::VTABLE),
-            apply_or_insert_mapped: |entity, reflected, registry, mapper, mode| {
-                shared::apply_or_insert_mapped(
-                    entity,
-                    reflected,
-                    registry,
-                    mapper,
-                    mode,
-                    &VTableOf::<C>::VTABLE,
-                );
-            },
-            remove: |entity| shared::remove(entity, &VTableOf::<C>::VTABLE),
-            take: |entity| shared::take(entity, &VTableOf::<C>::VTABLE),
-            contains: |entity| shared::contains(entity, &VTableOf::<C>::VTABLE),
-            copy: |source_world, destination_world, source, destination, registry| {
-                shared::copy(
-                    source_world,
-                    destination_world,
-                    source,
-                    destination,
-                    registry,
-                    &VTableOf::<C>::VTABLE,
-                );
-            },
-            reflect: |entity| shared::reflect(entity, &VTableOf::<C>::VTABLE),
-            reflect_mut: |entity| shared::reflect_mut(entity, &VTableOf::<C>::VTABLE),
-            // SAFETY: the caller's
-            reflect_unchecked_mut: |entity| unsafe {
-                shared::reflect_unchecked_mut(entity, &VTableOf::<C>::VTABLE)
-            },
-            register_component: VTableOf::<C>::VTABLE.register,
-            map_entities: VTableOf::<C>::VTABLE.map_entities,
-        })
+        ReflectComponent(ReflectComponentKind::Type(&VTableOf::<C>::VTABLE))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::{
-        entity::EntityHashMap, prelude::*, reflect::ReflectComponent,
+        entity::EntityHashMap,
+        prelude::*,
+        reflect::{ReflectComponent, ReflectComponentFns},
         relationship::RelationshipHookMode,
     };
     use alloc::{
@@ -708,6 +783,27 @@ mod tests {
         let taken = reflect.take(&mut entity).unwrap();
         assert_eq!(taken.downcast_ref::<Table>().unwrap().count, 3);
         assert!(!entity.contains::<Table>());
+    }
+
+    #[test]
+    fn a_custom_implementation_starts_from_the_types_own() {
+        let (registry, reflect) = of::<Table>();
+        assert!(reflect.fn_pointers().is_none());
+        let custom = ReflectComponent::new(ReflectComponentFns {
+            remove: |_| {},
+            ..ReflectComponentFns::new::<Table>()
+        });
+        assert!(custom.fn_pointers().is_some());
+        let mut world = World::new();
+        let mut entity = world.spawn_empty();
+        custom.insert(&mut entity, &Table::default(), &registry);
+        custom.remove(&mut entity);
+        assert!(custom.contains(&entity));
+        assert!(custom.reflect(&entity).is_some());
+        assert_eq!(
+            custom.take(&mut entity).unwrap().downcast_ref::<Table>(),
+            Some(&Table::default())
+        );
     }
 
     #[test]
