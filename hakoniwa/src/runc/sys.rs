@@ -66,7 +66,7 @@ pub(crate) fn unshare(clone_flags: CloneFlags) -> Result<()> {
 }
 
 pub(crate) fn fork() -> Result<ForkResult> {
-    unsafe { unistd::fork() }.map_err(|err| {
+    unsafe { crate::fork::fork() }.map_err(|err| {
         let err = format!("fork() => {err}");
         Error::SysError(err)
     })
