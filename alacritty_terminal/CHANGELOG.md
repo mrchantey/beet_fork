@@ -16,10 +16,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   builds where there is no PTY, like `wasm32-unknown-unknown`
 - `Grid::scrolled_lines` for the number of lines above the screen, including those no longer in
   history
+- `Term::inactive_grid`, `tab_stops`, `scroll_region`, `active_charset`, `title` and `title_stack`
+  for what a terminal holds beside what it shows
+- Soft terminal reset, `CSI ! p`
 
 ### Fixed
 
 - Unbounded memory use when zerowidth characters are written to one cell without end
+- Titles longer than 1024 characters and hyperlinks longer than 4096 bytes, which are held many times
+- `Event::ResetTitle` missing where a terminal reset clears the title
 
 ## 0.26.0
 
