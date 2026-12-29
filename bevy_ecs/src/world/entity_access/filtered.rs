@@ -45,6 +45,11 @@ pub struct FilteredEntityRef<'w, 's> {
 }
 
 impl<'w, 's> FilteredEntityRef<'w, 's> {
+    /// The id the entity's world has for the component of `type_id`, if any.
+    pub(crate) fn component_id_of(&self, type_id: TypeId) -> Option<ComponentId> {
+        self.entity.world().components().get_valid_id(type_id)
+    }
+
     /// # Safety
     /// - No `&mut World` can exist from the underlying `UnsafeWorldCell`
     /// - If `access` takes read access to a component no mutable reference to that
@@ -368,6 +373,11 @@ pub struct FilteredEntityMut<'w, 's> {
 }
 
 impl<'w, 's> FilteredEntityMut<'w, 's> {
+    /// The id the entity's world has for the component of `type_id`, if any.
+    pub(crate) fn component_id_of(&self, type_id: TypeId) -> Option<ComponentId> {
+        self.entity.world().components().get_valid_id(type_id)
+    }
+
     /// # Safety
     /// - No `&mut World` can exist from the underlying `UnsafeWorldCell`
     /// - If `access` takes read access to a component no mutable reference to that

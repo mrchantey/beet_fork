@@ -47,6 +47,11 @@ pub struct EntityMut<'w> {
 }
 
 impl<'w> EntityMut<'w> {
+    /// The id the entity's world has for the component of `type_id`, if any.
+    pub(crate) fn component_id_of(&self, type_id: TypeId) -> Option<ComponentId> {
+        self.cell.world().components().get_valid_id(type_id)
+    }
+
     /// # Safety
     /// - `cell` must have permission to mutate every component of the entity.
     /// - No accesses to any of the entity's components may exist

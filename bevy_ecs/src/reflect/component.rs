@@ -57,9 +57,10 @@
 //!
 //! [`get_type_registration`]: bevy_reflect::GetTypeRegistration::get_type_registration
 
-use super::from_reflect_with_fallback;
+use super::boxed_from_reflect_with_fallback;
 use crate::{
-    change_detection::Mut,
+    bundle::InsertMode,
+    change_detection::{MaybeLocation, Mut, MutUntyped},
     component::{ComponentId, ComponentMutability},
     entity::{Entity, EntityMapper},
     prelude::Component,
@@ -70,8 +71,10 @@ use crate::{
     },
 };
 use alloc::boxed::Box;
+use bevy_ptr::{OwningPtr, Ptr, PtrMut};
 use bevy_reflect::{CreateTypeData, FromReflect, PartialReflect, Reflect, TypePath, TypeRegistry};
 use bevy_utils::prelude::DebugName;
+use core::{any::TypeId, marker::PhantomData, mem::ManuallyDrop, ptr::NonNull};
 
 /// A struct used to operate on reflected [`Component`] trait of a type.
 ///
@@ -306,106 +309,522 @@ impl ReflectComponent {
     }
 }
 
+/// What reflecting a component needs of its type, the rest of each function in
+/// [`ReflectComponentFns`] being the same work for every one, done once by
+/// [`ComponentId`] in [`shared`].
+struct ComponentVTable {
+    type_id: TypeId,
+    name: fn() -> DebugName,
+    mutable: bool,
+    register: fn(&mut World) -> ComponentId,
+    map_entities: fn(&mut dyn Reflect, &mut dyn EntityMapper),
+    /// # Safety
+    /// The pointer must be to a value of the type.
+    as_reflect: unsafe fn(Ptr<'_>) -> &dyn Reflect,
+    /// # Safety
+    /// The pointer must be to a value of the type.
+    as_reflect_mut: unsafe fn(PtrMut<'_>) -> &mut dyn Reflect,
+    /// # Safety
+    /// The pointer must be to a value of the type, which is moved out of it.
+    into_box: unsafe fn(OwningPtr<'_>) -> Box<dyn Reflect>,
+}
+
+/// The one [`ComponentVTable`] of a component type.
+struct VTableOf<C>(PhantomData<C>);
+
+impl<C: Component + Reflect + TypePath> VTableOf<C> {
+    const VTABLE: ComponentVTable = ComponentVTable {
+        type_id: TypeId::of::<C>(),
+        name: DebugName::type_name::<C>,
+        mutable: C::Mutability::MUTABLE,
+        register: |world| world.register_component::<C>(),
+        map_entities: |component, mut mapper| {
+            C::map_entities(component.downcast_mut::<C>().unwrap(), &mut mapper);
+        },
+        // SAFETY: the caller's
+        as_reflect: |ptr| unsafe { ptr.deref::<C>() },
+        // SAFETY: the caller's
+        as_reflect_mut: |ptr| unsafe { ptr.deref_mut::<C>() },
+        // SAFETY: the caller's
+        into_box: |ptr| Box::new(unsafe { ptr.read::<C>() }),
+    };
+}
+
+/// The work of each function in [`ReflectComponentFns`], compiled once for every
+/// component.
+mod shared {
+    use super::*;
+
+    impl ComponentVTable {
+        /// The type's id in `world`, registering it if nothing has.
+        fn id(&self, world: &mut World) -> ComponentId {
+            match world.components().get_valid_id(self.type_id) {
+                Some(id) => id,
+                None => (self.register)(world),
+            }
+        }
+
+        fn assert_mutable(&self, method: &str) {
+            if !self.mutable {
+                let name = (self.name)();
+                let name = name.shortname();
+                panic!("Cannot call `ReflectComponent::{method}` on component {name}. It is immutable, and cannot modified through reflection");
+            }
+        }
+
+        /// A value of the type made from `reflected`.
+        fn make(
+            &self,
+            reflected: &dyn PartialReflect,
+            world: &mut World,
+            registry: &TypeRegistry,
+        ) -> Box<dyn Reflect> {
+            boxed_from_reflect_with_fallback(
+                reflected,
+                world,
+                registry,
+                self.type_id,
+                (self.name)(),
+            )
+        }
+
+        /// Move `value` into `entity`.
+        fn insert_box(
+            &self,
+            entity: &mut EntityWorldMut,
+            value: Box<dyn Reflect>,
+            mode: RelationshipHookMode,
+        ) {
+            // the write below is of the type the id was registered with
+            assert_eq!(value.as_any().type_id(), self.type_id);
+            let id = entity.world_scope(|world| self.id(world));
+            // the box's memory outlives the value moved out of it, and is freed
+            // without dropping that value, on an unwind too
+            let mut value: Box<ManuallyDrop<dyn Reflect>> = {
+                let raw = Box::into_raw(value) as *mut ManuallyDrop<dyn Reflect>;
+                // SAFETY: `ManuallyDrop` is transparent, so the layout and the
+                // metadata are those the box was made with
+                unsafe { Box::from_raw(raw) }
+            };
+            let ptr = NonNull::from(&mut **value).cast::<u8>();
+            // SAFETY: the value is of the type `id` names in this world, checked
+            // above, aligned as its box was, and never read from its box again
+            unsafe {
+                entity.insert_by_id_with_caller(
+                    id,
+                    OwningPtr::new(ptr),
+                    InsertMode::Replace,
+                    MaybeLocation::caller(),
+                    mode,
+                );
+            }
+        }
+
+        fn get_mut<'a>(&self, entity: &'a mut EntityMut) -> Option<Mut<'a, dyn Reflect>> {
+            // SAFETY: a type id is registered with its own type alone
+            self.get_mut_untyped(entity)
+                .map(|value| value.map_unchanged(|ptr| unsafe { (self.as_reflect_mut)(ptr) }))
+        }
+
+        fn get_mut_untyped<'a>(&self, entity: &'a mut EntityMut) -> Option<MutUntyped<'a>> {
+            let id = entity.component_id_of(self.type_id)?;
+            entity.get_mut_by_id(id).ok()
+        }
+    }
+
+    pub(super) fn insert(
+        entity: &mut EntityWorldMut,
+        reflected: &dyn PartialReflect,
+        registry: &TypeRegistry,
+        vtable: &ComponentVTable,
+    ) {
+        let value = entity.world_scope(|world| vtable.make(reflected, world, registry));
+        vtable.insert_box(entity, value, RelationshipHookMode::Run);
+    }
+
+    pub(super) fn apply(
+        mut entity: EntityMut,
+        reflected: &dyn PartialReflect,
+        vtable: &ComponentVTable,
+    ) {
+        vtable.assert_mutable("apply");
+        vtable.get_mut(&mut entity).unwrap().apply(reflected);
+    }
+
+    pub(super) fn apply_or_insert_mapped(
+        entity: &mut EntityWorldMut,
+        reflected: &dyn PartialReflect,
+        registry: &TypeRegistry,
+        mapper: &mut dyn EntityMapper,
+        mode: RelationshipHookMode,
+        vtable: &ComponentVTable,
+    ) {
+        if vtable.mutable {
+            if let Some(mut component) = vtable.get_mut(&mut entity.as_mutable()) {
+                component.apply(reflected);
+                (vtable.map_entities)(&mut *component, mapper);
+                return;
+            }
+        }
+        let mut value = entity.world_scope(|world| vtable.make(reflected, world, registry));
+        (vtable.map_entities)(&mut *value, mapper);
+        vtable.insert_box(entity, value, mode);
+    }
+
+    pub(super) fn remove(entity: &mut EntityWorldMut, vtable: &ComponentVTable) {
+        // a type never registered is on no entity
+        if let Some(id) = entity.world().components().get_valid_id(vtable.type_id) {
+            entity.remove_by_id(id);
+        }
+    }
+
+    pub(super) fn take(
+        entity: &mut EntityWorldMut,
+        vtable: &ComponentVTable,
+    ) -> Option<Box<dyn Reflect>> {
+        let id = entity.world().components().get_valid_id(vtable.type_id)?;
+        // SAFETY: a type id is registered with its own type alone
+        unsafe { entity.take_by_id_with(id, vtable.into_box) }
+    }
+
+    pub(super) fn contains(entity: FilteredEntityRef, vtable: &ComponentVTable) -> bool {
+        entity.contains_type_id(vtable.type_id)
+    }
+
+    pub(super) fn reflect<'w>(
+        entity: FilteredEntityRef<'w, '_>,
+        vtable: &ComponentVTable,
+    ) -> Option<&'w dyn Reflect> {
+        let id = entity.component_id_of(vtable.type_id)?;
+        // SAFETY: a type id is registered with its own type alone
+        entity
+            .get_by_id(id)
+            .map(|ptr| unsafe { (vtable.as_reflect)(ptr) })
+    }
+
+    pub(super) fn reflect_mut<'w>(
+        entity: FilteredEntityMut<'w, '_>,
+        vtable: &ComponentVTable,
+    ) -> Option<Mut<'w, dyn Reflect>> {
+        vtable.assert_mutable("reflect_mut");
+        let id = entity.component_id_of(vtable.type_id)?;
+        // SAFETY: a type id is registered with its own type alone
+        entity
+            .into_mut_by_id(id)
+            .map(|value| value.map_unchanged(|ptr| unsafe { (vtable.as_reflect_mut)(ptr) }))
+    }
+
+    /// # Safety
+    /// `entity` must have access to write the component, with no other
+    /// reference to it.
+    pub(super) unsafe fn reflect_unchecked_mut<'w>(
+        entity: UnsafeEntityCell<'w>,
+        vtable: &ComponentVTable,
+    ) -> Option<Mut<'w, dyn Reflect>> {
+        vtable.assert_mutable("reflect_unchecked_mut");
+        let id = entity.world().components().get_valid_id(vtable.type_id)?;
+        // SAFETY: the access is the caller's, and a type id is registered with
+        // its own type alone
+        unsafe { entity.get_mut_by_id(id) }
+            .ok()
+            .map(|value| value.map_unchanged(|ptr| unsafe { (vtable.as_reflect_mut)(ptr) }))
+    }
+
+    pub(super) fn copy(
+        source_world: &World,
+        destination_world: &mut World,
+        source_entity: Entity,
+        destination_entity: Entity,
+        registry: &TypeRegistry,
+        vtable: &ComponentVTable,
+    ) {
+        let source = source_world
+            .components()
+            .get_valid_id(vtable.type_id)
+            .and_then(|id| source_world.get_by_id(source_entity, id))
+            // SAFETY: a type id is registered with its own type alone
+            .map(|ptr| unsafe { (vtable.as_reflect)(ptr) })
+            .unwrap();
+        let value = vtable.make(source.as_partial_reflect(), destination_world, registry);
+        vtable.insert_box(
+            &mut destination_world.entity_mut(destination_entity),
+            value,
+            RelationshipHookMode::Run,
+        );
+    }
+}
+
 impl<C: Component + Reflect + TypePath> CreateTypeData<C> for ReflectComponent {
+    // each a shim handing the type's table to the one function doing the work
     fn create_type_data(_input: ()) -> Self {
         // TODO: Currently we panic if a component is immutable and you use
         // reflection to mutate it. Perhaps the mutation methods should be fallible?
         ReflectComponent(ReflectComponentFns {
-            insert: |entity, reflected_component, registry| {
-                let component = entity.world_scope(|world| {
-                    from_reflect_with_fallback::<C>(reflected_component, world, registry)
-                });
-                entity.insert(component);
+            insert: |entity, reflected, registry| {
+                shared::insert(entity, reflected, registry, &VTableOf::<C>::VTABLE);
             },
-            apply: |mut entity, reflected_component| {
-                if !C::Mutability::MUTABLE {
-                    let name = DebugName::type_name::<C>();
-                    let name = name.shortname();
-                    panic!("Cannot call `ReflectComponent::apply` on component {name}. It is immutable, and cannot modified through reflection");
-                }
-
-                // SAFETY: guard ensures `C` is a mutable component
-                let mut component = unsafe { entity.get_mut_assume_mutable::<C>() }.unwrap();
-                component.apply(reflected_component);
+            apply: |entity, reflected| shared::apply(entity, reflected, &VTableOf::<C>::VTABLE),
+            apply_or_insert_mapped: |entity, reflected, registry, mapper, mode| {
+                shared::apply_or_insert_mapped(
+                    entity,
+                    reflected,
+                    registry,
+                    mapper,
+                    mode,
+                    &VTableOf::<C>::VTABLE,
+                );
             },
-            apply_or_insert_mapped: |entity,
-                                     reflected_component,
-                                     registry,
-                                     mut mapper,
-                                     relationship_hook_mode| {
-                if C::Mutability::MUTABLE {
-                    // SAFETY: guard ensures `C` is a mutable component
-                    if let Some(mut component) = unsafe { entity.get_mut_assume_mutable::<C>() } {
-                        component.apply(reflected_component.as_partial_reflect());
-                        C::map_entities(&mut component, &mut mapper);
-                    } else {
-                        let mut component = entity.world_scope(|world| {
-                            from_reflect_with_fallback::<C>(reflected_component, world, registry)
-                        });
-                        C::map_entities(&mut component, &mut mapper);
-                        entity
-                            .insert_with_relationship_hook_mode(component, relationship_hook_mode);
-                    }
-                } else {
-                    let mut component = entity.world_scope(|world| {
-                        from_reflect_with_fallback::<C>(reflected_component, world, registry)
-                    });
-                    C::map_entities(&mut component, &mut mapper);
-                    entity.insert_with_relationship_hook_mode(component, relationship_hook_mode);
-                }
+            remove: |entity| shared::remove(entity, &VTableOf::<C>::VTABLE),
+            take: |entity| shared::take(entity, &VTableOf::<C>::VTABLE),
+            contains: |entity| shared::contains(entity, &VTableOf::<C>::VTABLE),
+            copy: |source_world, destination_world, source, destination, registry| {
+                shared::copy(
+                    source_world,
+                    destination_world,
+                    source,
+                    destination,
+                    registry,
+                    &VTableOf::<C>::VTABLE,
+                );
             },
-            remove: |entity| {
-                entity.remove::<C>();
+            reflect: |entity| shared::reflect(entity, &VTableOf::<C>::VTABLE),
+            reflect_mut: |entity| shared::reflect_mut(entity, &VTableOf::<C>::VTABLE),
+            // SAFETY: the caller's
+            reflect_unchecked_mut: |entity| unsafe {
+                shared::reflect_unchecked_mut(entity, &VTableOf::<C>::VTABLE)
             },
-            take: |entity| {
-                entity
-                    .take::<C>()
-                    .map(|component| Box::new(component).into_reflect())
-            },
-            contains: |entity| entity.contains::<C>(),
-            copy: |source_world, destination_world, source_entity, destination_entity, registry| {
-                let source_component = source_world.get::<C>(source_entity).unwrap();
-                let destination_component =
-                    from_reflect_with_fallback::<C>(source_component, destination_world, registry);
-                destination_world
-                    .entity_mut(destination_entity)
-                    .insert(destination_component);
-            },
-            reflect: |entity| entity.get::<C>().map(|c| c as &dyn Reflect),
-            reflect_mut: |entity| {
-                if !C::Mutability::MUTABLE {
-                    let name = DebugName::type_name::<C>();
-                    let name = name.shortname();
-                    panic!("Cannot call `ReflectComponent::reflect_mut` on component {name}. It is immutable, and cannot modified through reflection");
-                }
-
-                // SAFETY: guard ensures `C` is a mutable component
-                unsafe {
-                    entity
-                        .into_mut_assume_mutable::<C>()
-                        .map(|c| c.map_unchanged(|value| value as &mut dyn Reflect))
-                }
-            },
-            reflect_unchecked_mut: |entity| {
-                if !C::Mutability::MUTABLE {
-                    let name = DebugName::type_name::<C>();
-                    let name = name.shortname();
-                    panic!("Cannot call `ReflectComponent::reflect_unchecked_mut` on component {name}. It is immutable, and cannot modified through reflection");
-                }
-
-                // SAFETY: reflect_unchecked_mut is an unsafe function pointer used by
-                // `reflect_unchecked_mut` which must be called with an UnsafeEntityCell with access to the component `C` on the `entity`
-                // guard ensures `C` is a mutable component
-                let c = unsafe { entity.get_mut_assume_mutable::<C>() };
-                c.map(|c| c.map_unchanged(|value| value as &mut dyn Reflect))
-            },
-            register_component: |world: &mut World| -> ComponentId {
-                world.register_component::<C>()
-            },
-            map_entities: |reflect: &mut dyn Reflect, mut mapper: &mut dyn EntityMapper| {
-                let component = reflect.downcast_mut::<C>().unwrap();
-                Component::map_entities(component, &mut mapper);
-            },
+            register_component: VTableOf::<C>::VTABLE.register,
+            map_entities: VTableOf::<C>::VTABLE.map_entities,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        entity::EntityHashMap, prelude::*, reflect::ReflectComponent,
+        relationship::RelationshipHookMode,
+    };
+    use alloc::{
+        string::{String, ToString},
+        sync::Arc,
+        vec::Vec,
+    };
+    use bevy_reflect::{prelude::*, GetTypeRegistration, TypeRegistry};
+
+    #[derive(Component, Reflect, Default, Clone, PartialEq, Debug)]
+    #[reflect(Component, Default)]
+    #[require(Needed)]
+    struct Table {
+        text: String,
+        count: u32,
+    }
+
+    #[derive(Component, Reflect, Default, PartialEq, Debug)]
+    #[reflect(Component, Default)]
+    struct Needed(u8);
+
+    #[derive(Component, Reflect, Default, PartialEq, Debug)]
+    #[component(storage = "SparseSet")]
+    #[reflect(Component, Default)]
+    struct Sparse(String);
+
+    #[derive(Component, Reflect, Default, PartialEq, Debug)]
+    #[component(immutable)]
+    #[reflect(Component, Default)]
+    struct Fixed(u32);
+
+    /// Counts its owners, so a value dropped twice or never shows.
+    #[derive(Component, Reflect, Default, Clone)]
+    #[reflect(Component, Default)]
+    struct Counted(Arc<()>);
+
+    /// Aligned past any allocation's least.
+    #[derive(Component, Reflect, Default, PartialEq, Debug)]
+    #[repr(align(64))]
+    #[reflect(Component, Default)]
+    struct Aligned(u8);
+
+    #[derive(Component, Reflect, PartialEq, Debug)]
+    #[relationship(relationship_target = Parts)]
+    #[reflect(Component)]
+    struct PartOf(#[entities] Entity);
+
+    #[derive(Component, Reflect, Default, PartialEq, Debug)]
+    #[relationship_target(relationship = PartOf)]
+    #[reflect(Component, Default)]
+    struct Parts(Vec<Entity>);
+
+    fn of<T: GetTypeRegistration>() -> (TypeRegistry, ReflectComponent) {
+        let mut registry = TypeRegistry::new();
+        registry.register::<T>();
+        let reflect = registry
+            .get_type_data::<ReflectComponent>(core::any::TypeId::of::<T>())
+            .unwrap()
+            .clone();
+        (registry, reflect)
+    }
+
+    #[test]
+    fn a_table_component_by_reflection() {
+        let (registry, reflect) = of::<Table>();
+        let mut world = World::new();
+        let mut entity = world.spawn_empty();
+        // never registered: nothing to find, remove or take
+        assert!(!reflect.contains(&entity));
+        assert!(reflect.reflect(&entity).is_none());
+        reflect.remove(&mut entity);
+        assert!(reflect.take(&mut entity).is_none());
+        let value = Table {
+            text: "one".to_string(),
+            count: 1,
+        };
+        reflect.insert(&mut entity, &value, &registry);
+        assert!(reflect.contains(&entity));
+        assert_eq!(entity.get::<Table>(), Some(&value));
+        assert_eq!(entity.get::<Needed>(), Some(&Needed(0)));
+        assert_eq!(
+            reflect
+                .reflect(&entity)
+                .unwrap()
+                .as_any()
+                .downcast_ref::<Table>(),
+            Some(&value)
+        );
+        // a patch naming one field leaves the other
+        let mut patch = bevy_reflect::structs::DynamicStruct::default();
+        patch.insert("count", 2u32);
+        reflect.apply(&mut entity, &patch);
+        assert_eq!(entity.get::<Table>().unwrap().text, "one");
+        assert_eq!(entity.get::<Table>().unwrap().count, 2);
+        // read as typed, the write through reflection is a change
+        reflect
+            .reflect_mut(&mut entity)
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<Table>()
+            .unwrap()
+            .count = 3;
+        let taken = reflect.take(&mut entity).unwrap();
+        assert_eq!(taken.downcast_ref::<Table>().unwrap().count, 3);
+        assert!(!entity.contains::<Table>());
+    }
+
+    #[test]
+    fn a_sparse_and_an_aligned_component_by_reflection() {
+        let mut world = World::new();
+        let mut entity = world.spawn_empty();
+        let (registry, sparse) = of::<Sparse>();
+        sparse.insert(&mut entity, &Sparse("a".to_string()), &registry);
+        sparse.insert(&mut entity, &Sparse("b".to_string()), &registry);
+        assert_eq!(entity.get::<Sparse>(), Some(&Sparse("b".to_string())));
+        let taken = sparse.take(&mut entity).unwrap();
+        assert_eq!(
+            taken.downcast_ref::<Sparse>(),
+            Some(&Sparse("b".to_string()))
+        );
+        let (registry, aligned) = of::<Aligned>();
+        aligned.insert(&mut entity, &Aligned(7), &registry);
+        assert_eq!(entity.get::<Aligned>(), Some(&Aligned(7)));
+        aligned.remove(&mut entity);
+        assert!(!entity.contains::<Aligned>());
+    }
+
+    #[test]
+    fn a_value_is_dropped_once() {
+        let (registry, reflect) = of::<Counted>();
+        let count = Counted::default();
+        let mut world = World::new();
+        let mut entity = world.spawn_empty();
+        reflect.insert(&mut entity, &count, &registry);
+        assert_eq!(Arc::strong_count(&count.0), 2);
+        reflect.insert(&mut entity, &count, &registry);
+        assert_eq!(Arc::strong_count(&count.0), 2);
+        let taken = reflect.take(&mut entity).unwrap();
+        assert_eq!(Arc::strong_count(&count.0), 2);
+        drop(taken);
+        assert_eq!(Arc::strong_count(&count.0), 1);
+        reflect.insert(&mut entity, &count, &registry);
+        reflect.remove(&mut entity);
+        assert_eq!(Arc::strong_count(&count.0), 1);
+    }
+
+    #[test]
+    fn an_immutable_component_is_replaced_whole() {
+        let (registry, reflect) = of::<Fixed>();
+        let mut world = World::new();
+        let mut entity = world.spawn_empty();
+        let mut map = EntityHashMap::<Entity>::default();
+        for count in [1, 2] {
+            reflect.apply_or_insert_mapped(
+                &mut entity,
+                &Fixed(count),
+                &registry,
+                &mut map,
+                RelationshipHookMode::Run,
+            );
+            assert_eq!(entity.get::<Fixed>(), Some(&Fixed(count)));
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "Cannot call `ReflectComponent::apply` on component")]
+    fn an_immutable_component_refuses_a_patch() {
+        let (registry, reflect) = of::<Fixed>();
+        let mut world = World::new();
+        let mut entity = world.spawn_empty();
+        reflect.insert(&mut entity, &Fixed(1), &registry);
+        reflect.apply(&mut entity, &Fixed(2));
+    }
+
+    #[test]
+    fn a_relationship_is_mapped_and_kept_whole() {
+        let (registry, reflect) = of::<PartOf>();
+        let mut world = World::new();
+        let [saved, whole, other] = [(); 3].map(|_| world.spawn_empty().id());
+        let part = world.spawn_empty().id();
+        let mut map = EntityHashMap::<Entity>::default();
+        map.insert(saved, whole);
+        reflect.apply_or_insert_mapped(
+            &mut world.entity_mut(part),
+            &PartOf(saved),
+            &registry,
+            &mut map,
+            RelationshipHookMode::Run,
+        );
+        assert_eq!(world.get::<PartOf>(part), Some(&PartOf(whole)));
+        assert_eq!(world.get::<Parts>(whole).unwrap().0, [part]);
+        // moved to another whole, then let go
+        reflect.insert(&mut world.entity_mut(part), &PartOf(other), &registry);
+        assert!(world.get::<Parts>(whole).is_none());
+        assert_eq!(world.get::<Parts>(other).unwrap().0, [part]);
+        assert!(reflect.take(&mut world.entity_mut(part)).is_some());
+        assert!(world.get::<Parts>(other).is_none());
+        // skipped, the other side is left to the caller
+        reflect.apply_or_insert_mapped(
+            &mut world.entity_mut(part),
+            &PartOf(saved),
+            &registry,
+            &mut map,
+            RelationshipHookMode::Skip,
+        );
+        assert!(world.get::<Parts>(whole).is_none());
+    }
+
+    #[test]
+    fn a_component_copies_to_a_world_numbering_it_otherwise() {
+        let (registry, reflect) = of::<Table>();
+        let mut source = World::new();
+        let mut destination = World::new();
+        destination.register_component::<Sparse>();
+        let value = Table {
+            text: "kept".to_string(),
+            count: 4,
+        };
+        let from = source.spawn(value.clone()).id();
+        let to = destination.spawn_empty().id();
+        reflect.copy(&source, &mut destination, from, to, &registry);
+        assert_eq!(destination.get::<Table>(to), Some(&value));
+        assert_eq!(source.get::<Table>(from), Some(&value));
     }
 }

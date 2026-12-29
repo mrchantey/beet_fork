@@ -1327,6 +1327,67 @@ impl<'w> EntityWorldMut<'w> {
         Some(result)
     }
 
+    /// Removes the component of `component_id` from the entity and gives it to
+    /// `take`, or returns `None` where the entity does not have it.
+    ///
+    /// # Safety
+    ///
+    /// - [`ComponentId`] must be from the same world as [`EntityWorldMut`]
+    /// - `take` must move out of the pointer a value of the type `component_id` names
+    #[track_caller]
+    pub(crate) unsafe fn take_by_id_with<R: 'static>(
+        &mut self,
+        component_id: ComponentId,
+        take: unsafe fn(OwningPtr<'_>) -> R,
+    ) -> Option<R> {
+        let location = self.location();
+        let entity = self.entity;
+        let change_tick = self.world.change_tick();
+        let bundle_id = self.world.bundles.init_component_info(
+            &mut self.world.storages,
+            &self.world.components,
+            component_id,
+        );
+        let mut remover =
+            // SAFETY: the bundle was made above, and the archetype is valid since this entity is in it.
+            unsafe { BundleRemover::new_with_id(self.world, location.archetype_id, bundle_id, change_tick, true) }?;
+        // SAFETY:
+        // - The passed location has the same archetype as the remover, since they came from the same location.
+        // - `location` was obtained from a valid `Self`.
+        let (new_location, result) = unsafe {
+            remover.remove(
+                entity,
+                location,
+                MaybeLocation::caller(),
+                |sets, table, components, _| {
+                    // SAFETY: the component existed to be removed, so its id must be valid.
+                    let component_info = components.get_info_unchecked(component_id);
+                    let value = match component_info.storage_type() {
+                        StorageType::Table => {
+                            table
+                                // SAFETY: The table must be valid if the component is in it.
+                                .debug_checked_unwrap()
+                                // SAFETY: The remover is cleaning this up.
+                                .take_component(component_id, location.table_row)
+                        }
+                        StorageType::SparseSet => sets
+                            .get_mut(component_id)
+                            .unwrap()
+                            .remove_and_forget(entity)
+                            .unwrap(),
+                    };
+                    // SAFETY: the caller's
+                    (false, take(value))
+                },
+            )
+        };
+        self.location = Some(new_location);
+
+        self.world.flush();
+        self.update_location();
+        Some(result)
+    }
+
     /// Removes any components in the [`Bundle`] from the entity.
     ///
     /// See [`EntityCommands::remove`](crate::system::EntityCommands::remove) for more details.

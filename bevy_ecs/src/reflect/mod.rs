@@ -89,6 +89,49 @@ impl DerefMut for AppFunctionRegistry {
     }
 }
 
+/// [`from_reflect_with_fallback`] of the type with `id`, boxed, compiled once.
+#[inline(never)]
+pub(crate) fn boxed_from_reflect_with_fallback(
+    reflected: &dyn PartialReflect,
+    world: &mut World,
+    registry: &TypeRegistry,
+    id: TypeId,
+    name: DebugName,
+) -> alloc::boxed::Box<dyn Reflect> {
+    // First, try `FromReflect`. This is handled differently from the others because
+    // it doesn't need a subsequent `apply` and may fail.
+    // If it fails it's ok, we can continue checking `Default` and `FromWorld`.
+    let (value, source) = if let Some(value) = registry
+        .get_type_data::<ReflectFromReflect>(id)
+        .and_then(|reflect_from_reflect| reflect_from_reflect.from_reflect(reflected))
+    {
+        (value, "FromReflect")
+    }
+    // Create an instance of `T` using either the reflected `Default` or `FromWorld`.
+    else if let Some(reflect_default) = registry.get_type_data::<ReflectDefault>(id) {
+        let mut value = reflect_default.default();
+        value.apply(reflected);
+        (value, "Default")
+    } else if let Some(reflect_from_world) = registry.get_type_data::<ReflectFromWorld>(id) {
+        let mut value = reflect_from_world.from_world(world);
+        value.apply(reflected);
+        (value, "FromWorld")
+    } else {
+        panic!(
+            "Couldn't create an instance of `{name}` using the reflected `FromReflect`, \
+            `Default` or `FromWorld` traits. Are you perhaps missing a `#[reflect(Default)]` \
+            or `#[reflect(FromWorld)]`?",
+        );
+    };
+    assert_eq!(
+        value.as_any().type_id(),
+        id,
+        "The registration for the reflected `{source}` trait for the type `{name}` produced \
+        a value of a different type",
+    );
+    value
+}
+
 /// Creates a `T` from a `&dyn PartialReflect`.
 ///
 /// This will try the following strategies, in this order:
@@ -110,48 +153,7 @@ pub fn from_reflect_with_fallback<T: Reflect + TypePath>(
     world: &mut World,
     registry: &TypeRegistry,
 ) -> T {
-    #[inline(never)]
-    fn type_erased(
-        reflected: &dyn PartialReflect,
-        world: &mut World,
-        registry: &TypeRegistry,
-        id: TypeId,
-        name: DebugName,
-    ) -> alloc::boxed::Box<dyn core::any::Any> {
-        // First, try `FromReflect`. This is handled differently from the others because
-        // it doesn't need a subsequent `apply` and may fail.
-        // If it fails it's ok, we can continue checking `Default` and `FromWorld`.
-        let (value, source) = if let Some(value) = registry
-            .get_type_data::<ReflectFromReflect>(id)
-            .and_then(|reflect_from_reflect| reflect_from_reflect.from_reflect(reflected))
-        {
-            (value, "FromReflect")
-        }
-        // Create an instance of `T` using either the reflected `Default` or `FromWorld`.
-        else if let Some(reflect_default) = registry.get_type_data::<ReflectDefault>(id) {
-            let mut value = reflect_default.default();
-            value.apply(reflected);
-            (value, "Default")
-        } else if let Some(reflect_from_world) = registry.get_type_data::<ReflectFromWorld>(id) {
-            let mut value = reflect_from_world.from_world(world);
-            value.apply(reflected);
-            (value, "FromWorld")
-        } else {
-            panic!(
-                "Couldn't create an instance of `{name}` using the reflected `FromReflect`, \
-                `Default` or `FromWorld` traits. Are you perhaps missing a `#[reflect(Default)]` \
-                or `#[reflect(FromWorld)]`?",
-            );
-        };
-        assert_eq!(
-            value.as_any().type_id(),
-            id,
-            "The registration for the reflected `{source}` trait for the type `{name}` produced \
-            a value of a different type",
-        );
-        value
-    }
-    *type_erased(
+    *boxed_from_reflect_with_fallback(
         reflected,
         world,
         registry,
@@ -159,6 +161,7 @@ pub fn from_reflect_with_fallback<T: Reflect + TypePath>(
         // FIXME: once we have unique reflect, use `TypePath`.
         DebugName::type_name::<T>(),
     )
+    .into_any()
     .downcast::<T>()
     .unwrap()
 }
