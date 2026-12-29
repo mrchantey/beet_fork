@@ -57,7 +57,6 @@
 //!
 //! [`get_type_registration`]: bevy_reflect::GetTypeRegistration::get_type_registration
 
-use super::from_reflect_with_fallback;
 use crate::{
     change_detection::Mut,
     component::{ComponentId, ComponentMutability},
@@ -306,106 +305,25 @@ impl ReflectComponent {
     }
 }
 
+/// Measurement only: every function empty and shared by every type, so a
+/// component compiles none of its own.
+const EMPTY: ReflectComponentFns = ReflectComponentFns {
+    insert: |_, _, _| {},
+    apply: |_, _| {},
+    apply_or_insert_mapped: |_, _, _, _, _| {},
+    remove: |_| {},
+    take: |_| None,
+    contains: |_| false,
+    reflect: |_| None,
+    reflect_mut: |_| None,
+    map_entities: |_, _| {},
+    reflect_unchecked_mut: |_| None,
+    copy: |_, _, _, _, _| {},
+    register_component: |_| ComponentId::new(0),
+};
+
 impl<C: Component + Reflect + TypePath> CreateTypeData<C> for ReflectComponent {
     fn create_type_data(_input: ()) -> Self {
-        // TODO: Currently we panic if a component is immutable and you use
-        // reflection to mutate it. Perhaps the mutation methods should be fallible?
-        ReflectComponent(ReflectComponentFns {
-            insert: |entity, reflected_component, registry| {
-                let component = entity.world_scope(|world| {
-                    from_reflect_with_fallback::<C>(reflected_component, world, registry)
-                });
-                entity.insert(component);
-            },
-            apply: |mut entity, reflected_component| {
-                if !C::Mutability::MUTABLE {
-                    let name = DebugName::type_name::<C>();
-                    let name = name.shortname();
-                    panic!("Cannot call `ReflectComponent::apply` on component {name}. It is immutable, and cannot modified through reflection");
-                }
-
-                // SAFETY: guard ensures `C` is a mutable component
-                let mut component = unsafe { entity.get_mut_assume_mutable::<C>() }.unwrap();
-                component.apply(reflected_component);
-            },
-            apply_or_insert_mapped: |entity,
-                                     reflected_component,
-                                     registry,
-                                     mut mapper,
-                                     relationship_hook_mode| {
-                if C::Mutability::MUTABLE {
-                    // SAFETY: guard ensures `C` is a mutable component
-                    if let Some(mut component) = unsafe { entity.get_mut_assume_mutable::<C>() } {
-                        component.apply(reflected_component.as_partial_reflect());
-                        C::map_entities(&mut component, &mut mapper);
-                    } else {
-                        let mut component = entity.world_scope(|world| {
-                            from_reflect_with_fallback::<C>(reflected_component, world, registry)
-                        });
-                        C::map_entities(&mut component, &mut mapper);
-                        entity
-                            .insert_with_relationship_hook_mode(component, relationship_hook_mode);
-                    }
-                } else {
-                    let mut component = entity.world_scope(|world| {
-                        from_reflect_with_fallback::<C>(reflected_component, world, registry)
-                    });
-                    C::map_entities(&mut component, &mut mapper);
-                    entity.insert_with_relationship_hook_mode(component, relationship_hook_mode);
-                }
-            },
-            remove: |entity| {
-                entity.remove::<C>();
-            },
-            take: |entity| {
-                entity
-                    .take::<C>()
-                    .map(|component| Box::new(component).into_reflect())
-            },
-            contains: |entity| entity.contains::<C>(),
-            copy: |source_world, destination_world, source_entity, destination_entity, registry| {
-                let source_component = source_world.get::<C>(source_entity).unwrap();
-                let destination_component =
-                    from_reflect_with_fallback::<C>(source_component, destination_world, registry);
-                destination_world
-                    .entity_mut(destination_entity)
-                    .insert(destination_component);
-            },
-            reflect: |entity| entity.get::<C>().map(|c| c as &dyn Reflect),
-            reflect_mut: |entity| {
-                if !C::Mutability::MUTABLE {
-                    let name = DebugName::type_name::<C>();
-                    let name = name.shortname();
-                    panic!("Cannot call `ReflectComponent::reflect_mut` on component {name}. It is immutable, and cannot modified through reflection");
-                }
-
-                // SAFETY: guard ensures `C` is a mutable component
-                unsafe {
-                    entity
-                        .into_mut_assume_mutable::<C>()
-                        .map(|c| c.map_unchanged(|value| value as &mut dyn Reflect))
-                }
-            },
-            reflect_unchecked_mut: |entity| {
-                if !C::Mutability::MUTABLE {
-                    let name = DebugName::type_name::<C>();
-                    let name = name.shortname();
-                    panic!("Cannot call `ReflectComponent::reflect_unchecked_mut` on component {name}. It is immutable, and cannot modified through reflection");
-                }
-
-                // SAFETY: reflect_unchecked_mut is an unsafe function pointer used by
-                // `reflect_unchecked_mut` which must be called with an UnsafeEntityCell with access to the component `C` on the `entity`
-                // guard ensures `C` is a mutable component
-                let c = unsafe { entity.get_mut_assume_mutable::<C>() };
-                c.map(|c| c.map_unchanged(|value| value as &mut dyn Reflect))
-            },
-            register_component: |world: &mut World| -> ComponentId {
-                world.register_component::<C>()
-            },
-            map_entities: |reflect: &mut dyn Reflect, mut mapper: &mut dyn EntityMapper| {
-                let component = reflect.downcast_mut::<C>().unwrap();
-                Component::map_entities(component, &mut mapper);
-            },
-        })
+        ReflectComponent(EMPTY)
     }
 }
