@@ -1,5 +1,5 @@
 use nix::sys::signal::{self, Signal};
-use nix::unistd::{self, ForkResult, Pid};
+use nix::unistd::{ForkResult, Pid};
 use std::collections::HashMap;
 use std::fs;
 use std::io::prelude::*;
@@ -222,7 +222,7 @@ impl Command {
         let mut pipe_a = pipe().map_err(ProcessErrorKind::StdIoError)?;
         let mut pipe_z = pipe().map_err(ProcessErrorKind::StdIoError)?;
 
-        match unsafe { unistd::fork() } {
+        match unsafe { crate::fork::fork() } {
             Ok(ForkResult::Parent { child, .. }) => {
                 drop(stdin_reader);
                 drop(stdout_writer);

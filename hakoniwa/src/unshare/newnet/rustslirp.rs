@@ -1,6 +1,6 @@
 use nix::sched::{CloneFlags, setns};
 use nix::sys::socket::{AddressFamily, SockFlag, SockType, socket};
-use nix::unistd::{self, ForkResult, Pid};
+use nix::unistd::{ForkResult, Pid};
 use sendfd::{RecvWithFd, SendWithFd};
 use std::fs::File;
 use std::net::{IpAddr, Ipv4Addr};
@@ -100,7 +100,7 @@ impl RustSlirp {
         // Create a pair of sockets to transfer tapfd.
         let (sock_a, sock_z) = UnixDatagram::pair().map_err(ProcessErrorKind::StdIoError)?;
 
-        match unsafe { unistd::fork() } {
+        match unsafe { crate::fork::fork() } {
             Ok(ForkResult::Parent { .. }) => {
                 drop(sock_z);
                 let fd = Self::mainp_setup_parent(sock_a).map_err(|err| {

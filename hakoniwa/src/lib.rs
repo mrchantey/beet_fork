@@ -29,6 +29,7 @@ mod command;
 mod container;
 mod error;
 mod etcfs;
+mod fork;
 mod metric;
 mod rlimit;
 mod runc;
