@@ -16,5 +16,7 @@ test: upstream
 			features="--features track_location"
 			filter="-- --skip filtered_backtrace_test"
 		fi
+		# as its upstream's CI: the rest need a nightly's docs, or tokio's threads
+		if [[ $manifest == rquickjs-core/* ]]; then features="--features full-async,rust-alloc"; fi
 		CI=1 cargo test --manifest-path "$manifest" $features --all-targets --no-fail-fast $filter
 	done

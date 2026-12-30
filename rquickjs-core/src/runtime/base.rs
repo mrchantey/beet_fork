@@ -314,4 +314,32 @@ mod test {
         holder.join().unwrap();
         drop(rt);
     }
+
+    #[test]
+    fn stack_limit_is_measured_from_where_a_context_is_entered() {
+        /// Enters `ctx` from under `frames` frames of a kilobyte and more.
+        fn enter_below(ctx: &crate::Context, frames: usize) -> i32 {
+            let frame = std::hint::black_box([0u8; 1024]);
+            let res = match frames {
+                0 => ctx.with(|ctx| ctx.eval::<i32, _>("1 + 1").unwrap()),
+                _ => enter_below(ctx, frames - 1),
+            };
+            std::hint::black_box(frame);
+            res
+        }
+
+        // a stack with room for the frames, however large a build makes them
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let rt = Runtime::new().unwrap();
+                rt.set_max_stack_size(256 * 1024);
+                let ctx = crate::Context::full(&rt).unwrap();
+                // further below where the runtime was made than the limit reaches
+                assert_eq!(enter_below(&ctx, 512), 2);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }

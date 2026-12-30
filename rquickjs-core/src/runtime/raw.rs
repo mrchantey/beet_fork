@@ -235,8 +235,9 @@ impl RawRuntime {
         })
     }
 
+    /// Measure the stack from here, so the stack limit bounds what runs from
+    /// this call on, however deep it is made and on whichever thread.
     pub fn update_stack_top(&self) {
-        #[cfg(feature = "parallel")]
         unsafe {
             qjs::JS_UpdateStackTop(self.rt.as_ptr());
         }
