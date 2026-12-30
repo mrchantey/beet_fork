@@ -1,20 +1,31 @@
 [package]
-name = "rquickjs-core"
-version = "0.14.0"
+name = "beet_fork_rquickjs-core"
+version = "0.14.0-beet.1"
 authors = ["Mees Delzenne <mees.delzenne@gmail.com>", "K. <kayo@illumium.org>"]
 edition = "2021"
 license = "MIT"
 readme = "README.md"
-description = "High level bindings to the QuickJS JavaScript engine"
+description = "A fork of rquickjs-core for beet: High level bindings to the QuickJS JavaScript engine"
 keywords = ["quickjs", "ecmascript", "javascript", "es6", "es2020"]
 categories = ["api-bindings"]
-repository = "https://github.com/DelSkayn/rquickjs.git"
+repository = "https://github.com/mrchantey/beet_fork"
+
+# the release this fork is based on, which `just upstream` checks
+[package.metadata.beet_fork]
+upstream = "https://github.com/DelSkayn/rquickjs"
+crate = "rquickjs-core"
+base = "0.14.0"
+
+[lib]
+name = "rquickjs_core"
+
+[workspace]
 
 [package.metadata.docs.rs]
 features = ["full-async", "doc-cfg"]
 
 [dependencies]
-rquickjs-sys = { workspace = true }
+rquickjs-sys = { version = "0.14.0", default-features = false }
 hashbrown = { version = "0.17" }
 phf = { version = "0.14", optional = true }
 indexmap = { version = "2", optional = true }
@@ -36,7 +47,7 @@ tokio = { version = "1", default-features = false, features = [
   "macros",
   "sync",
 ] }
-rquickjs.path = "../"
+rquickjs = "0.14.0"
 approx = "0.5"
 trybuild = "1"
 
