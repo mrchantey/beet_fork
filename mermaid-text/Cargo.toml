@@ -1,16 +1,27 @@
 [package]
-name = "mermaid-text"
-version = "0.58.0"
+name = "beet_fork_mermaid-text"
+version = "0.58.0-beet.1"
 edition = "2024"
 # edition = "2024" requires Rust 1.85+; use that as the floor.
 rust-version = "1.92"
-description = "Render Mermaid diagrams as Unicode box-drawing text — no browser, no image protocols, pure Rust"
+description = "A fork of mermaid-text for beet: Render Mermaid diagrams as Unicode box-drawing text — no browser, no image protocols, pure Rust"
 license = "MIT"
-repository = "https://github.com/leboiko/markdown-reader/tree/master/crates/mermaid-text"
+repository = "https://github.com/mrchantey/beet_fork"
 homepage = "https://github.com/leboiko/markdown-reader/tree/master/crates/mermaid-text"
 readme = "README.md"
 keywords = ["mermaid", "diagram", "terminal", "unicode", "flowchart"]
 categories = ["command-line-utilities", "text-processing", "visualization"]
+
+# the release this fork is based on, which `just upstream` checks
+[package.metadata.beet_fork]
+upstream = "https://github.com/leboiko/markdown-reader"
+crate = "mermaid-text"
+base = "0.58.0"
+
+[lib]
+name = "mermaid_text"
+
+[workspace]
 
 [[bin]]
 name = "mermaid-text"
