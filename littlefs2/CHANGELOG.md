@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## Unreleased
 
--
+### Fixed
+
+- Fixed a panic when reading a directory whose path is too long to append `/..` to. The paths of the `.` and `..` entries are now those of the directory and its parent, and an entry whose own path is too long is an `Error::FILENAME_TOO_LONG`.
+- Fixed `Filesystem::remove_dir` removing files.
+- Added the missing `strchr`, `strcspn` and `strspn` to the `c-stubs` feature and fixed its `strcpy` not copying the terminating null.
 
 ## [v0.8.1](https://github.com/trussed-dev/littlefs2/releases/tag/0.8.1) - 2026-08-08
 

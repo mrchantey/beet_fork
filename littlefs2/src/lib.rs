@@ -64,7 +64,7 @@ This library is `no_std` compatible, but there are two gotchas.
 - The dev-dependency `memchr` of `littlefs2-sys` has its `std` features activated. To prevent this, upgrade to at least Rust 1.51
   and add `resolver = "2"` in the consuming code's `[package]` section. This will be the default in Rust 2021 edition.
 
-- At link time, `lfs.c` has a dependency on `strcpy`. When not linking to a `libc` with this symbol, activate the `c-stubs` feature
+- At link time, `lfs.c` has a dependency on `strchr`, `strcpy`, `strcspn` and `strspn`. When not linking to a `libc` with these symbols, activate the `c-stubs` feature
   to provide an implementation.
 
 ### Design notes

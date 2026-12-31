@@ -334,8 +334,13 @@ impl<Storage: driver::Storage> Filesystem<'_, Storage> {
         result_from((), return_code)
     }
 
-    /// Remove a file or directory.
+    /// Remove an empty directory.
+    ///
+    /// Returns [`Error::PATH_NOT_DIR`] and leaves a file at `path` as it is.
     pub fn remove_dir(&self, path: &Path) -> Result<()> {
+        if !self.metadata(path)?.is_dir() {
+            return Err(Error::PATH_NOT_DIR);
+        }
         self.remove(path)
     }
 
@@ -1017,7 +1022,19 @@ impl<S: driver::Storage> Iterator for ReadDir<'_, '_, S> {
             let file_name = unsafe { PathBuf::from_buffer_unchecked(info.name) };
             let metadata = metadata(info);
 
-            let path = self.path.join(&file_name);
+            // these resolved, as `<path>/..` can be longer than a path may be
+            let path = match file_name.as_str() {
+                "." => self.path.into(),
+                ".." => self.path.parent().unwrap_or_default(),
+                name => {
+                    // a renamed parent can take its children past the limit
+                    let len = self.path.as_str().len() + 1 + name.len();
+                    if len > PathBuf::MAX_SIZE {
+                        return Some(Err(Error::FILENAME_TOO_LONG));
+                    }
+                    self.path.join(&file_name)
+                }
+            };
 
             let dir_entry = DirEntry::new(file_name, metadata, path);
             return Some(Ok(dir_entry));
@@ -1427,6 +1444,70 @@ mod tests {
         let fs = Filesystem::mount(&mut alloc, &mut test_storage).unwrap();
         // fs.write(b"/z.txt\0".try_into().unwrap(), &jackson5).unwrap();
         fs.write(path!("z.txt"), jackson5).unwrap();
+    }
+
+    #[test]
+    fn remove_dir_leaves_a_file() {
+        let mut test_storage = TestStorage::new();
+        Filesystem::format(&mut test_storage).unwrap();
+        Filesystem::mount_and_then(&mut test_storage, |fs| {
+            fs.write(path!("a"), b"file")?;
+            fs.create_dir(path!("b"))?;
+
+            assert_eq!(fs.remove_dir(path!("a")), Err(Error::PATH_NOT_DIR));
+            assert!(fs.exists(path!("a")));
+            fs.remove_dir(path!("b"))?;
+            assert!(!fs.exists(path!("b")));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn read_dir_of_the_longest_paths() {
+        let mut test_storage = TestStorage::new();
+        Filesystem::format(&mut test_storage).unwrap();
+        Filesystem::mount_and_then(&mut test_storage, |fs| {
+            // `<dir>/..` is longer than a path may be, `<dir>/a` is the longest
+            let dir = PathBuf::try_from(&*"d".repeat(PathBuf::MAX_SIZE - 2)).unwrap();
+            fs.create_dir(&dir)?;
+            fs.write(&dir.join(path!("a")), b"file")?;
+
+            let paths = fs.read_dir_and_then(&dir, |read_dir| {
+                read_dir
+                    .map(|entry| entry.map(|entry| PathBuf::from(entry.path())))
+                    .collect::<Result<Vec<_>>>()
+            })?;
+            assert_eq!(
+                paths,
+                [dir.clone(), PathBuf::new(), dir.join(path!("a"))]
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn read_dir_of_a_path_too_long() {
+        let mut test_storage = TestStorage::new();
+        Filesystem::format(&mut test_storage).unwrap();
+        Filesystem::mount_and_then(&mut test_storage, |fs| {
+            let name = PathBuf::try_from(&*"d".repeat(200)).unwrap();
+            let child = PathBuf::try_from(&*"c".repeat(54)).unwrap();
+            fs.create_dir(path!("d"))?;
+            fs.write(&path!("d").join(&child), b"file")?;
+            // the child's path now passes the limit
+            fs.create_dir(&name)?;
+            let moved = name.join(path!("d"));
+            fs.rename(path!("d"), &moved)?;
+
+            let entries = fs.read_dir_and_then(&moved, |read_dir| {
+                Ok(read_dir.map(|entry| entry.map(|_| ())).collect::<Vec<_>>())
+            })?;
+            assert_eq!(entries, [Ok(()), Ok(()), Err(Error::FILENAME_TOO_LONG)]);
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]
