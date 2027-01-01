@@ -1284,47 +1284,56 @@ impl<'w> EntityWorldMut<'w> {
         let mut remover =
             // SAFETY: The archetype id must be valid since this entity is in it.
             unsafe { BundleRemover::new::<T>(self.world, location.archetype_id, change_tick, true) }?;
+        let mut result = None;
+        // As `dyn`, so every bundle shares one copy of the removal, where a closure of
+        // `T`'s own would compile all of it again for each.
+        let take_components: &mut dyn FnMut(
+            &mut SparseSets,
+            Option<&mut Table>,
+            &Components,
+            &[ComponentId],
+        ) -> (bool, ()) = &mut |sets, table, components, bundle_components| {
+            let mut bundle_components = bundle_components.iter().copied();
+            // SAFETY:
+            // - The remover calls this once at most, with the storages `location` is in.
+            // - It was made requiring every component of `T`, so each is there to take.
+            // - The components are given in the order `T` registered them.
+            result = Some(unsafe {
+                T::from_components(&mut (sets, table), &mut |(sets, table)| {
+                    let component_id = bundle_components.next().unwrap();
+                    // SAFETY: the component existed to be removed, so its id must be valid.
+                    let component_info = components.get_info_unchecked(component_id);
+                    match component_info.storage_type() {
+                        StorageType::Table => {
+                            table
+                                .as_mut()
+                                // SAFETY: The table must be valid if the component is in it.
+                                .debug_checked_unwrap()
+                                // SAFETY: The remover is cleaning this up.
+                                .take_component(component_id, location.table_row)
+                        }
+                        StorageType::SparseSet => sets
+                            .get_mut(component_id)
+                            .unwrap()
+                            .remove_and_forget(entity)
+                            .unwrap(),
+                    }
+                })
+            });
+            // the taken values are ours, so the remover drops none of them
+            (false, ())
+        };
         // SAFETY:
         // - The passed location has the same archetype as the remover, since they came from the same location.
         // - `location` was obtained from a valid `Self`.
-        let (new_location, result) = unsafe {
-            remover.remove(
-                entity,
-                location,
-                MaybeLocation::caller(),
-                |sets, table, components, bundle_components| {
-                    let mut bundle_components = bundle_components.iter().copied();
-                    (
-                        false,
-                        T::from_components(&mut (sets, table), &mut |(sets, table)| {
-                            let component_id = bundle_components.next().unwrap();
-                            // SAFETY: the component existed to be removed, so its id must be valid.
-                            let component_info = components.get_info_unchecked(component_id);
-                            match component_info.storage_type() {
-                                StorageType::Table => {
-                                    table
-                                        .as_mut()
-                                        // SAFETY: The table must be valid if the component is in it.
-                                        .debug_checked_unwrap()
-                                        // SAFETY: The remover is cleaning this up.
-                                        .take_component(component_id, location.table_row)
-                                }
-                                StorageType::SparseSet => sets
-                                    .get_mut(component_id)
-                                    .unwrap()
-                                    .remove_and_forget(entity)
-                                    .unwrap(),
-                            }
-                        }),
-                    )
-                },
-            )
+        let (new_location, ()) = unsafe {
+            remover.remove(entity, location, MaybeLocation::caller(), take_components)
         };
         self.location = Some(new_location);
 
         self.world.flush();
         self.update_location();
-        Some(result)
+        result
     }
 
     /// Removes any components in the [`Bundle`] from the entity.

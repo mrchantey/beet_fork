@@ -19,7 +19,7 @@ mod tests {
     use alloc::{vec, vec::Vec};
     use bevy_ptr::{OwningPtr, Ptr};
     use core::panic::AssertUnwindSafe;
-    use std::sync::OnceLock;
+    use std::sync::{Mutex, OnceLock};
 
     use crate::change_detection::Tick;
     use crate::lifecycle::HookContext;
@@ -1694,5 +1694,111 @@ mod tests {
         let mut world = World::new();
         let original = world.spawn(C).id();
         world.despawn(original);
+    }
+
+    #[test]
+    fn take_runs_hooks_in_order_and_drops_once() {
+        static LOG: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+        fn log(entry: &'static str) {
+            LOG.lock().unwrap().push(entry);
+        }
+
+        fn logs(entry: &'static str) -> impl Fn(DeferredWorld, HookContext) {
+            move |_, _| log(entry)
+        }
+
+        fn logged() -> Vec<&'static str> {
+            core::mem::take(&mut *LOG.lock().unwrap())
+        }
+
+        macro_rules! logs_removal {
+            ($name:ident $body:tt $storage:literal) => {
+                #[derive(Component)]
+                #[component(
+                    storage = $storage,
+                    on_discard = logs(concat!(stringify!($name), " discard")),
+                    on_remove = logs(concat!(stringify!($name), " remove"))
+                )]
+                struct $name $body
+
+                impl Drop for $name {
+                    fn drop(&mut self) {
+                        log(concat!(stringify!($name), " drop"));
+                    }
+                }
+            };
+        }
+        logs_removal!(InTable { value: u32 } "Table");
+        logs_removal!(InSparseSet { value: u32 } "SparseSet");
+        logs_removal!(NoSize {} "Table");
+        logs_removal!(NoSizeSparse {} "SparseSet");
+
+        let mut world = World::new();
+        let entity = world
+            .spawn((
+                InTable { value: 1 },
+                InSparseSet { value: 2 },
+                NoSize {},
+                NoSizeSparse {},
+                TestComponent(3),
+            ))
+            .id();
+
+        // each alone
+        let in_table = world.entity_mut(entity).take::<InTable>().unwrap();
+        assert_eq!(in_table.value, 1);
+        assert_eq!(logged(), ["InTable discard", "InTable remove"]);
+        drop(in_table);
+        assert_eq!(logged(), ["InTable drop"]);
+
+        let in_sparse_set = world.entity_mut(entity).take::<InSparseSet>().unwrap();
+        assert_eq!(in_sparse_set.value, 2);
+        assert_eq!(logged(), ["InSparseSet discard", "InSparseSet remove"]);
+        drop(in_sparse_set);
+        assert_eq!(logged(), ["InSparseSet drop"]);
+
+        let no_size = world.entity_mut(entity).take::<NoSize>().unwrap();
+        assert_eq!(logged(), ["NoSize discard", "NoSize remove"]);
+        drop(no_size);
+        assert_eq!(logged(), ["NoSize drop"]);
+
+        // absent ones are not taken, nor what is beside them
+        assert!(world
+            .entity_mut(entity)
+            .take::<(NoSizeSparse, InTable)>()
+            .is_none());
+        assert!(logged().is_empty());
+
+        // several at once
+        world
+            .entity_mut(entity)
+            .insert((InTable { value: 4 }, InSparseSet { value: 5 }));
+        let taken = world
+            .entity_mut(entity)
+            .take::<(InTable, InSparseSet, NoSizeSparse)>()
+            .unwrap();
+        assert_eq!((taken.0.value, taken.1.value), (4, 5));
+        assert_eq!(
+            logged(),
+            [
+                "InTable discard",
+                "InSparseSet discard",
+                "NoSizeSparse discard",
+                "InTable remove",
+                "InSparseSet remove",
+                "NoSizeSparse remove",
+            ]
+        );
+        drop(taken);
+        assert_eq!(
+            logged(),
+            ["InTable drop", "InSparseSet drop", "NoSizeSparse drop"]
+        );
+
+        // what was not taken stays, and nothing is left to drop again
+        assert_eq!(world.get::<TestComponent>(entity).unwrap().0, 3);
+        drop(world);
+        assert!(logged().is_empty());
     }
 }
