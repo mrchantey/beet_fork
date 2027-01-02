@@ -26,7 +26,7 @@ beet_fork
 └── vte
 ```
 
-- **The manifest** renames the package to `beet_fork_<crate>` and keeps upstream's library name (`[lib] name = "<crate>"`), so upstream's tests, docs and examples build unchanged. Its version is `<base>-beet.<n>`, the upstream release it is based on and our nth publish on it. `[package.metadata.beet_fork]` names the `upstream` repository, its `crate` and the `base` release, and the `pr` once one is opened.
+- **The manifest** renames the package to `beet_fork_<crate>` and keeps upstream's library name (`[lib] name = "<crate>"`), so upstream's tests, docs and examples build unchanged. Its version is `<base>-beet.<n>`, the upstream release it is based on and our nth publish on it. `[package.metadata.beet_fork]` names the `upstream` repository, its `crate` and the `base` release, and the `pr` once one is opened. `exclude` leaves out of the package the large data only the fork's own tests read.
 - **Beet depends on it by path and version, renamed back** to upstream's name, so beet's code never names the fork and retiring it is one line:
 
   ```toml

@@ -11,6 +11,9 @@ authors = ["Jim Calabro <jamesrcalabro@gmail.com>"]
 keywords = ["atproto", "bluesky", "at-protocol"]
 categories = ["api-bindings", "network-programming"]
 rust-version = "1.92"
+# 6 MB of recorded data, a person's repository among it, which only its own
+# tests and benches read
+exclude = ["/benches", "/testdata", "/tests"]
 
 [package.metadata.docs.rs]
 all-features = true

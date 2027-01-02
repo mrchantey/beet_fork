@@ -9,6 +9,8 @@ repository = "https://github.com/mrchantey/beet_fork"
 documentation = "https://docs.rs/alacritty_terminal"
 edition = "2024"
 rust-version = "1.85.0"
+# recordings of a terminal, 46 MB, which only its own tests read
+exclude = ["/tests"]
 
 # the release this fork is based on, which `just upstream` checks
 [package.metadata.beet_fork]
