@@ -46,7 +46,7 @@ bevy_ecs = { path = "../beet_fork/bevy_ecs" }
 ```
 
 - **A patch changes speed or size, never an API beet calls.** Cargo reads `[patch]` from the workspace being built alone, so whoever takes beet from crates.io builds with the released crate. Beet must compile and pass against it, which the nightly checks.
-- **Each repository whose binary gains declares it**, beet and beet_esp today.
+- **Each repository whose binary gains declares it**, beet and beet_micro today, the latter in each of its two workspaces.
 - **Its version is the one the lock holds**, or Cargo sets the patch aside with a warning and builds the released crate. `just check-patches` in each repository fails on one set aside. Moving beet to a new release of the crate moves the patch with it, as [below](#moving-onto-a-new-upstream-release), keeping upstream's version.
 - **Its manifest** changes only to name released siblings where upstream names paths, to hold `[package.metadata.beet_fork]` with `patch = true`, and to allow every warning, which cargo does for a released crate alone and a check of beet's would refuse.
 
